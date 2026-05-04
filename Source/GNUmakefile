@@ -131,6 +131,7 @@ GSFunctions.h \
 GSLocale.h \
 GSMime.h \
 GSTLS.h \
+GSURITemplate.h \
 GSXML.h \
 NSArray+GNUstepBase.h \
 NSAttributedString+GNUstepBase.h \
@@ -607,7 +608,7 @@ HEADERS_INSTALL = \
 	$(OBJECTIVEC2_HEADERS) \
 	$(GNUSTEPBASE_HEADERS) \
 	$(FOUNDATION_HEADERS) \
-  $(COREFOUNDATION_HEADERS)
+	$(COREFOUNDATION_HEADERS)
 
 GENERATED_HFILES = \
 dynamic-load.h \

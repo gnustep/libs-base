@@ -25,6 +25,7 @@
 #import	"Foundation/NSArray.h"
 #import	"Foundation/NSAutoreleasePool.h"
 #import	"Foundation/NSDictionary.h"
+#import	"Foundation/NSPathUtilities.h"
 #import	"Foundation/NSUserDefaults.h"
 #import "AGSIndex.h"
 #import "GNUstepBase/NSString+GNUstepBase.h"
@@ -634,6 +635,35 @@ findKey(id refs, NSString *key, NSMutableArray *path, NSMutableArray *found)
     }
 }
 
+- (void) setInstallDir: (NSString*)dir inDomain: (int)domain
+{
+  NSString	*domainName = nil;
+
+  if (NSSystemDomainMask == domain) domainName = @"SYSTEM";
+  else if (NSLocalDomainMask == domain) domainName = @"LOCAL";
+  else if (NSNetworkDomainMask == domain) domainName = @"NETWORK";
+  else if (NSUserDomainMask == domain) domainName = @"USER";
+  else domainName = @"LOCAL";
+
+  if (domainName)
+    {
+      [refs setObject: domainName forKey: @"InstallationDomain"];
+    }
+  else
+    {
+      [refs removeObjectForKey: @"InstallationDomain"];
+    }
+
+  if (dir)
+    {
+      [refs setObject: dir forKey: @"InstallDirectory"];
+    }
+  else
+    {
+      [refs removeObjectForKey: @"InstallationDomain"];
+    }
+}
+
 - (NSDictionary*) authors
 {
   return [refs objectForKey: @"author"];
@@ -702,7 +732,14 @@ findKey(id refs, NSString *key, NSMutableArray *path, NSMutableArray *found)
       [refs setObject: dict forKey: @"output"];
       RELEASE(dict);
     }
-  [dict setObject: a forKey: h];
+  if ([a count] == 0)
+    {
+      [dict removeObjectForKey: h];
+    }
+  else
+    {
+      [dict setObject: a forKey: h];
+    }
 }
 
 - (void) setRelationship: (NSString*)r from: (NSString*)from to: (NSString*)to

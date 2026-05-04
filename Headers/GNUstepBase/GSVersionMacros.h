@@ -24,6 +24,8 @@
 #ifndef __GNUSTEP_GSVERSIONMACROS_H_INCLUDED_
 #define __GNUSTEP_GSVERSIONMACROS_H_INCLUDED_
 
+#include	"GNUstepBase/GSConfig.h"
+
 /* By default we defined NO_GNUSTEP to 0 so that we will include extensions.
  */
 #if	!defined(NO_GNUSTEP)
@@ -217,7 +219,7 @@
 #include <GNUstepBase/GSConfig.h>
 #endif
 
-
+#if !defined(GS_GCC_MINREQ)
 #if defined(__GNUC__) && defined(__GNUC_MINOR__) && !defined(__clang__)
 #  define GS_GCC_MINREQ(maj, min) \
   ((__GNUC__ << 16) + __GNUC_MINOR__ >= ((maj) << 16) + (min))
@@ -231,6 +233,7 @@
 #else
 #  define GS_CLANG_MINREQ(maj, min) 0
 #endif
+#endif /* GS_GCC_MINREQ */
 
 /* Attribute definitions for attributes which may or may not be supported
  * depending on the compiler being used.
@@ -308,11 +311,13 @@
 #  if	!GS_NONFRAGILE
 #    if	defined(GNUSTEP_BASE_INTERNAL)
 #      error "You are building gnustep-base using the objc-nonfragile-abi but your gnustep-base was not configured to use it."
+#      error "Most likely you changed your build environment by reconfiguring gnustep-make and forgot to follow that by reconfiguring gnustep-base: if so, doing 'make distclean' and then running the configure script for gnustep-base should fix things."
 #    endif
 #  endif
 #else
 #  if	GS_NONFRAGILE
 #    error "Your gnustep-base was configured for the objc-nonfragile-abi but you are not using it now."
+#      error "Most likely you changed your build environment by reconfiguring gnustep-make and forgot to follow that by reconfiguring gnustep-base: if so, doing 'make distclean' and then running the configure script for gnustep-base should fix things."
 #  endif
 #endif
 
@@ -355,6 +360,16 @@
 #    define NS_CONSUMES_SELF __attribute__((ns_consumes_self))
 #  else
 #    define NS_CONSUMES_SELF
+#  endif
+#endif
+
+#ifndef NS_REPLACES_RECEIVER
+#  if __has_feature(attribute_ns_consumes_self) \
+     && __has_feature(attribute_ns_returns_retained)
+#    define NS_REPLACES_RECEIVER __attribute__((ns_consumes_self)) \
+       __attribute__((ns_returns_retained))
+#  else
+#    define NS_REPLACES_RECEIVER
 #  endif
 #endif
 

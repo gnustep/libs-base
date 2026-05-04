@@ -1856,6 +1856,10 @@ setNonBlocking(SOCKET fd)
 {
   uint16_t	p = (uint16_t)port;
 
+  if (nil == address)
+    {
+      return NO;
+    }
   switch (family)
     {
       case AF_INET:
@@ -3371,7 +3375,7 @@ setNonBlocking(SOCKET fd)
 
 - (id) initToAddr: (NSString*)addr port: (NSInteger)port
 {
-  if ([super init] != nil)
+  if ((self = [super init]) != nil)
     {
       if ([addr length] == 0)
         {

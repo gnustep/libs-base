@@ -81,10 +81,10 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#if	defined(HAVE_SYS_FCNTL_H)
-#  include	<sys/fcntl.h>
-#elif	defined(HAVE_FCNTL_H)
+#if	defined(HAVE_FCNTL_H)
 #  include	<fcntl.h>
+#elif	defined(HAVE_SYS_FCNTL_H)
+#  include	<sys/fcntl.h>
 #endif
 
 #include <stdio.h>
@@ -1520,7 +1520,7 @@ register_printf_atsign ()
   len = [format length];
   if (len >= 1024)
     {
-      fmt = NSZoneMalloc(NSDefaultMallocZone(), (len+1)*sizeof(unichar));
+      fmt = malloc((len+1)*sizeof(unichar));
     }
   [format getCharacters: fmt range: ((NSRange){0, len})];
   fmt[len] = '\0';
@@ -1543,7 +1543,7 @@ register_printf_atsign ()
   GSPrivateStrExternalize(f);
   if (fmt != fbuf)
     {
-      NSZoneFree(NSDefaultMallocZone(), fmt);
+      free(fmt);
     }
 
   /*
@@ -2019,7 +2019,7 @@ register_printf_atsign ()
       unsigned int	spos = 0;
       unsigned int	dpos = 0;
 
-      dst = (unsigned char*)NSZoneMalloc(NSDefaultMallocZone(), slen * 3);
+      dst = (unsigned char*)malloc(slen * 3);
       while (spos < slen)
 	{
 	  unichar	c = src[spos++];
@@ -2045,7 +2045,7 @@ register_printf_atsign ()
       s = [[NSString alloc] initWithBytes: dst
 				   length: dpos
 				 encoding: NSASCIIStringEncoding];
-      NSZoneFree(NSDefaultMallocZone(), dst);
+      free(dst);
       IF_NO_ARC([s autorelease];)
     }
   return s;
@@ -2054,61 +2054,71 @@ register_printf_atsign ()
 - (NSString *) stringByRemovingPercentEncoding
 {
   NSData	*data = [self dataUsingEncoding: NSUTF8StringEncoding];
-  const uint8_t	*s = [data bytes];
   NSUInteger	length = [data length]; 
-  NSUInteger	lastPercent = length - 3;
-  char		*o = (char *)NSZoneMalloc(NSDefaultMallocZone(), length + 1);
-  char		*next = o;
-  NSUInteger	index;
-  NSString	*result;
 
-  for (index = 0; index < length; index++)
+  if (length < 3)
     {
-      char	c = s[index];
-
-      if ('%' == c && index <= lastPercent)
-	{
-	  uint8_t	hi = s[index+1];
-	  uint8_t	lo = s[index+2];
-
-	  if (isxdigit(hi) && isxdigit(lo))
-	    {
-	      index += 2;
-              if (hi <= '9')
-                {
-                  c = hi - '0';
-                }
-              else if (hi <= 'F')
-                {
-                  c = hi - 'A' + 10;
-                }
-              else
-                {
-                  c = hi - 'a' + 10;
-                }
-	      c <<= 4;
-              if (lo <= '9')
-                {
-                  c += lo - '0';
-                }
-              else if (lo <= 'F')
-                {
-                  c += lo - 'A' + 10;
-                }
-              else
-                {
-                  c += lo - 'a' + 10;
-                }
-	    }
-	}
-      *next++ = c;
+      return self;	// Too short to have any percent escapes
     }
-  *next = '\0';
+  else
+    {
+      const uint8_t	*s = [data bytes];
+      NSUInteger	lastPercent = length - 3;
+      char		*o;
+      char		*next;
+      NSUInteger	index;
+      NSString		*result;
 
-  result = [NSString stringWithUTF8String: o];
-  NSZoneFree(NSDefaultMallocZone(), o);
-  
-  return result; 
+      next = o = (char *)malloc(length + 1);
+
+      for (index = 0; index < length; index++)
+	{
+	  char	c = s[index];
+
+	  if ('%' == c && index <= lastPercent)
+	    {
+	      uint8_t	hi = s[index+1];
+	      uint8_t	lo = s[index+2];
+
+	      if (isxdigit(hi) && isxdigit(lo))
+		{
+		  index += 2;
+		  if (hi <= '9')
+		    {
+		      c = hi - '0';
+		    }
+		  else if (hi <= 'F')
+		    {
+		      c = hi - 'A' + 10;
+		    }
+		  else
+		    {
+		      c = hi - 'a' + 10;
+		    }
+		  c <<= 4;
+		  if (lo <= '9')
+		    {
+		      c += lo - '0';
+		    }
+		  else if (lo <= 'F')
+		    {
+		      c += lo - 'A' + 10;
+		    }
+		  else
+		    {
+		      c += lo - 'a' + 10;
+		    }
+		}
+	    }
+	  *next++ = c;
+	}
+      *next = '\0';
+
+      result = [NSString stringWithUTF8String: o];
+      free(o);
+
+      return result; 
+    }  
 }
 
 /**
@@ -2143,7 +2153,7 @@ register_printf_atsign ()
       unsigned int	spos = 0;
       unsigned int	dpos = 0;
 
-      dst = (unsigned char*)NSZoneMalloc(NSDefaultMallocZone(), slen * 3);
+      dst = (unsigned char*)malloc(slen * 3);
       while (spos < slen)
 	{
 	  unsigned char	c = src[spos++];
@@ -2168,7 +2178,7 @@ register_printf_atsign ()
       s = [[NSString alloc] initWithBytes: dst
 				   length: dpos
 				 encoding: NSASCIIStringEncoding];
-      NSZoneFree(NSDefaultMallocZone(), dst);
+      free(dst);
       IF_NO_ARC([s autorelease];)
     }
   return s;
@@ -3843,10 +3853,14 @@ register_printf_atsign ()
  */
 - (NSUInteger) lengthOfBytesUsingEncoding: (NSStringEncoding)encoding
 {
-  NSData	*d;
+  NSUInteger	l;
 
-  d = [self dataUsingEncoding: encoding allowLossyConversion: NO];
-  return [d length];
+  NS_DURING
+    l = [[self dataUsingEncoding: encoding allowLossyConversion: NO] length];
+  NS_HANDLER
+    l = 0;
+  NS_ENDHANDLER
+  return l;
 }
 
 /**
@@ -3883,10 +3897,24 @@ register_printf_atsign ()
   return (const char*)[m bytes];
 }
 
-/**
- * Returns null-terminated UTF-8 version of this unicode string.  The char[]
- * memory comes from an autoreleased object, so it will eventually go out of
- * scope.
+/** Returns null-terminated UTF8 version of this unicode string.  The char[]
+ * memory may come from an autoreleased object which will eventually go out of
+ * scope.<br />
+ * The NSString concept of a 'character' is that of a UTF16 code point rather
+ * than a true Unicode character. As such some Unicode characters are
+ * represented by two UTF16 characters in an NSString (these two values are
+ * known as a 'surrogate pair').<br />
+ * When an NSString contains lone parts of a surrogate pair they cannot be
+ * converted to legal Unicode codepoints for encoding as UTF8, so the GNUstep
+ * implementation of this method uses the Unicode Replacement Character to
+ * indicate their presence (a lossy conversion).<br />
+ * To check whether a string can be converted to UTF8 without any replacement
+ * characters, you can use the -canBeConvertedToEncoding: method, and then
+ * use the -dataUsingEncoding:allowLossyConversion: method or the
+ * -getCString:maxLength:encoding: method.<br />
+ * NB. Returning a valid UTF8 containing replacement characters is different
+ * from the OSX implementation (tested 2026). In this situation OSX returns a
+ * NULL pointer, potentially causing a crash.
  */
 - (const char *) UTF8String
 {
@@ -3894,7 +3922,7 @@ register_printf_atsign ()
   NSMutableData	*m;
 
   d = [self dataUsingEncoding: NSUTF8StringEncoding
-         allowLossyConversion: NO];
+         allowLossyConversion: YES];
   m = [d mutableCopy];
   [m appendBytes: "" length: 1];
   IF_NO_ARC([m autorelease];)
@@ -4254,6 +4282,7 @@ register_printf_atsign ()
     {
       unichar	*u;
       unsigned	l;
+      BOOL	bad = NO;
 
       /* Fast path for Unicode (UTF16) without a specific byte order,
        * where we must prepend a byte order mark.
@@ -4263,7 +4292,11 @@ register_printf_atsign ()
 	(len + 1) * sizeof(unichar));
       *u = byteOrderMark;
       [self getCharacters: u + 1];
-      l = GSUnicode(u, len, 0, 0);
+      l = GSUnicode(u, len, NULL, NULL, (flag ? &bad : NULL));
+      if (bad)
+	{
+	  GSPrivateCleanUnichars(u, l);
+	}
       d = [NSDataClass dataWithBytesNoCopy: u
 				    length: (l + 1) * sizeof(unichar)];
     }
@@ -5940,25 +5973,26 @@ static NSFileManager *fm = nil;
 
       if (coll != NULL)
 	{
-	  NSUInteger countSelf = compareRange.length;
-	  NSUInteger countOther = [string length];       
-	  unichar *charsSelf;
-	  unichar *charsOther;
-	  UCollationResult result;
-    NSUInteger sizeSelf = countSelf * sizeof(unichar);
-    NSUInteger sizeOther = countOther * sizeof(unichar);
-    bool useStack = sizeSelf + sizeOther < 128;
+	  NSUInteger		countSelf = compareRange.length;
+	  NSUInteger		countOther = [string length];       
+	  unichar		*charsSelf;
+	  unichar		*charsOther;
+	  UCollationResult	result;
+	  NSUInteger 		sizeSelf = countSelf * sizeof(unichar);
+	  NSUInteger 		sizeOther = countOther * sizeof(unichar);
+	  BOOL			useStack = (sizeSelf + sizeOther) < 128;
 
-    if (useStack)
-    {
-      charsSelf = alloca(sizeSelf);
-      charsOther = alloca(sizeOther);
-    } else {
-      charsSelf = NSZoneMalloc(NSDefaultMallocZone(), sizeSelf);
-      charsOther = NSZoneMalloc(NSDefaultMallocZone(), sizeOther);
-    }
+	  if (useStack)
+	    {
+	      charsSelf = alloca(sizeSelf ? sizeSelf : 1);
+	      charsOther = alloca(sizeOther ? sizeOther : 1);
+	    }
+	  else
+	    {
+	      charsSelf = malloc(sizeSelf);
+	      charsOther = malloc(sizeOther);
+	    }
 
-	  
 	  // Copy to buffer
 	  [self getCharacters: charsSelf range: compareRange];
 	  [string getCharacters: charsOther range: NSMakeRange(0, countOther)];
@@ -5966,14 +6000,16 @@ static NSFileManager *fm = nil;
 	  result = ucol_strcoll(coll,
 	    charsSelf, countSelf, charsOther, countOther);
 
-    if (!useStack)
-    {
-      NSZoneFree(NSDefaultMallocZone(), charsSelf);
-      NSZoneFree(NSDefaultMallocZone(), charsOther);	  
-    }
+	  if (!useStack)
+	    {
+	      free(charsSelf);
+	      free(charsOther);	  
+	    }
 	  
-    // UCollationResult enums are stable and match NSComparisonResult enums
-    return (NSComparisonResult)result;
+	  /* UCollationResult enums are stable and match
+	   * NSComparisonResult enums
+	   */
+	  return (NSComparisonResult)result;
 	}
     }
 #endif
@@ -5988,6 +6024,18 @@ static NSFileManager *fm = nil;
 {
   return [self compare: string
                options: 0
+                 range: NSMakeRange(0, [self length])
+                locale: [NSLocale currentLocale]];
+}
+
+/**
+ * Compares this instance with string as if sorted by Apple's Finder,
+ * using +[NSLocale currentLocale].
+ */
+- (NSComparisonResult) localizedStandardCompare: (NSString *)string
+{
+  return [self compare: string
+               options: NSCaseInsensitiveSearch|NSNumericSearch|NSWidthInsensitiveSearch|NSForcedOrderingSearch
                  range: NSMakeRange(0, [self length])
                 locale: [NSLocale currentLocale]];
 }
@@ -6153,12 +6201,12 @@ static NSFileManager *fm = nil;
 	     'int' to read/write these variables.  */
 	  [aCoder encodeValueOfObjCType: @encode(int) at: &enc];
 
-	  chars = NSZoneMalloc(NSDefaultMallocZone(), count*sizeof(unichar));
+	  chars = malloc(count*sizeof(unichar));
 	  [self getCharacters: chars range: ((NSRange){0, count})];
 	  [aCoder encodeArrayOfObjCType: @encode(unichar)
 				  count: count
 				     at: chars];
-	  NSZoneFree(NSDefaultMallocZone(), chars);
+	  free(chars);
 	}
     }
 }

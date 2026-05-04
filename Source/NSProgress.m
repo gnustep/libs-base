@@ -22,6 +22,7 @@
 */
 
 #include "GNUstepBase/GSConfig.h"
+#include "GNUstepBase/GSVersionMacros.h"
 #include "GNUstepBase/GNUstep.h"
 #import "GSPThread.h"
 #include <math.h>
@@ -41,7 +42,6 @@
   NSMutableDictionary *_userInfo; \
   BOOL _cancelled; \
   BOOL _cancellable; \
-  BOOL _indeterminate; \
   BOOL _finished; \
   BOOL _allowImplicitChild; \
   GSProgressCancellationHandler _cancellationHandler; \
@@ -61,6 +61,7 @@
 #import "Foundation/NSException.h"
 #import "Foundation/NSObject.h"
 #import "Foundation/NSDictionary.h"
+#import "Foundation/NSEnumerator.h"
 #import "Foundation/NSArray.h"
 #import "Foundation/NSValue.h"
 #import "Foundation/NSURL.h"
@@ -70,7 +71,6 @@
 #import "Foundation/NSThread.h"
 #import "Foundation/NSKeyValueObserving.h"
 #import "GNUstepBase/NSObject+GNUstepBase.h"
-#import "GSFastEnumeration.h"
 
 #define	GSInternal NSProgressInternal
 #include "GSInternal.h"
@@ -87,7 +87,7 @@ static NSMutableArray * tls_current_progress_create(void)
   return stack;
 }
 /* The destructor is only invoked when the TLS value is non-NULL */
-static void tls_current_progress_destroy(void *value)
+static void GS_WINAPI tls_current_progress_destroy(void *value)
 {
   NSMutableArray *stack = value;
   RELEASE(stack);
@@ -101,31 +101,42 @@ static void tls_create_keys(void)
 static NSProgress *tls_current_progress_get(void)
 {
   NSMutableArray *stack = GS_THREAD_KEY_GET(tls_current_progress_key);
-  if (stack != NULL)
-  {
-    return [stack lastObject];
-  }
+
+  if (stack)
+    {
+      return [stack lastObject];
+    }
   else
-  {
-    return nil;
-  }
+    {
+      return nil;
+    }
 }
+
 static void tls_current_progress_push(NSProgress *new)
 {
   NSMutableArray *stack = GS_THREAD_KEY_GET(tls_current_progress_key);
   if (stack == NULL)
-  {
-    stack = tls_current_progress_create();
-  }
+    {
+      stack = tls_current_progress_create();
+    }
   [stack addObject: new];
 }
+
 static void tls_current_progress_pop(void)
 {
   NSMutableArray *stack = GS_THREAD_KEY_GET(tls_current_progress_key);
   if (stack != NULL)
-  {
-    [stack removeLastObject];
-  }
+    {
+      [stack removeLastObject];
+    }
+}
+
+static inline BOOL
+GSProgressIsIndeterminate(int64_t total, int64_t completed)
+{
+  return (total < 0
+    || completed < 0
+    || (total == 0 && completed == 0));
 }
 
 @interface NSProgress (Private)
@@ -180,14 +191,15 @@ static void tls_current_progress_pop(void)
   return NO; // We handle this in an internal method
 }
 
-+ (NSSet *)keyPathsForValuesAffectingLocalizedDescription {
-    return [NSSet setWithObjects: @"userInfo.NSProgressFileOperationKindKey",
-                                  @"userInfo.NSProgressFileTotalCountKey",
-                                  @"completedUnitCount",
-                                  @"totalUnitCount",
-                                  @"fractionCompleted",
-                                  @"kind",
-                                  nil];
++ (NSSet *)keyPathsForValuesAffectingLocalizedDescription
+{
+  return [NSSet setWithObjects: @"userInfo.NSProgressFileOperationKindKey",
+				@"userInfo.NSProgressFileTotalCountKey",
+				@"completedUnitCount",
+				@"totalUnitCount",
+				@"fractionCompleted",
+				@"kind",
+				nil];
 }
 
 + (NSProgress *) currentProgress
@@ -217,7 +229,8 @@ static void tls_current_progress_pop(void)
     {
       RELEASE(self);
       [NSException raise: NSInvalidArgumentException
-		  format: @"The parent of an NSProgress object must be the currentProgress."];
+		  format: @"The parent of an NSProgress object must"
+	@" be the currentProgress."];
     }
 
   self = [super init];
@@ -246,7 +259,6 @@ static void tls_current_progress_pop(void)
       internal->_userInfo = [userInfo mutableCopy];
       internal->_cancelled = NO;
       internal->_cancellable = YES;
-      internal->_indeterminate = NO;
       internal->_finished = NO;
       internal->_localizedDescription = nil;
       internal->_localizedAdditionalDescription = nil;
@@ -362,29 +374,39 @@ static void tls_current_progress_pop(void)
 }
 
 // Logic adapted from WinObjC implementation
-- (void)_updateCompletedUnitsBy:(int64_t)deltaCompletedUnit
-            fractionCompletedBy:(double)deltaFraction
-           unitCountForFraction:(int64_t)unitCountForFraction
+- (void) _updateCompletedUnitsBy: (int64_t)deltaCompletedUnit
+             fractionCompletedBy: (double)deltaFraction
+            unitCountForFraction: (int64_t)unitCountForFraction
 {
   NSProgress *parent;
   int64_t newCompletedUnitCount;
   double prevFraction;
   double newFraction;
   double adjustedDeltaFraction;
+  BOOL wasIndeterminate;
+  BOOL nowIndeterminate;
 
-  // This is one big atomic operation. An exclusive lock is required, as reading
-  // from _completedUnitCount and _fractionCompleted might be inconsistent over
-  // the update period.
+  /* This is one big atomic operation. An exclusive lock is required, as reading
+   * from _completedUnitCount and _fractionCompleted might be inconsistent over
+   * the update period.
+   */
   GS_MUTEX_LOCK(internal->_lock);
   prevFraction = internal->_fractionCompleted;
+  wasIndeterminate = GSProgressIsIndeterminate(internal->_totalUnitCount,
+    internal->_completedUnitCount);
 
-  // If this function is called from a child, deltaFraction needs to be adjusted
-  // according to the pending unit count of the child
-  // If this function is called from self, unitCountForFraction is equal to _totalUnitCount.
-  // Therefore deltaFractionForSelf = deltaFraction.
-  adjustedDeltaFraction = deltaFraction * unitCountForFraction / internal->_totalUnitCount;
+  /* If this function is called from a child, deltaFraction needs to be
+   * adjusted according to the pending unit count of the child
+   * If this function is called from self, unitCountForFraction is equal
+   * to _totalUnitCount.
+   * Therefore deltaFractionForSelf = deltaFraction.
+   */
+  adjustedDeltaFraction
+    = deltaFraction * unitCountForFraction / internal->_totalUnitCount;
   newFraction = prevFraction + adjustedDeltaFraction;
   newCompletedUnitCount = internal->_completedUnitCount + deltaCompletedUnit;
+  nowIndeterminate = GSProgressIsIndeterminate(internal->_totalUnitCount,
+                                               newCompletedUnitCount);
 
   if (prevFraction != newFraction)
     {
@@ -394,8 +416,14 @@ static void tls_current_progress_pop(void)
     {
       [self willChangeValueForKey: @"completedUnitCount"];
     }
+  if (wasIndeterminate != nowIndeterminate)
+    {
+      [self willChangeValueForKey: @"indeterminate"];
+    }
 
-  // In macOS the finished check is placed before the didChangeValueForKey: @"completedUnitCount" message
+  /* In macOS the finished check is placed before the
+   * didChangeValueForKey: @"completedUnitCount" message
+   */
   if (newCompletedUnitCount == internal->_totalUnitCount)
     {
       [self willChangeValueForKey: @"finished"];
@@ -413,6 +441,10 @@ static void tls_current_progress_pop(void)
     {
       internal->_fractionCompleted = newFraction;
       [self didChangeValueForKey: @"fractionCompleted"];
+    }
+  if (wasIndeterminate != nowIndeterminate)
+    {
+      [self didChangeValueForKey: @"indeterminate"];
     }
 
 
@@ -435,8 +467,8 @@ static void tls_current_progress_pop(void)
       else
 	{
 	  [parent _updateCompletedUnitsBy: 0
-		      fractionCompletedBy: adjustedDeltaFraction
-		     unitCountForFraction: internal->_pendingUnitCountForParent];
+	    fractionCompletedBy: adjustedDeltaFraction
+	    unitCountForFraction: internal->_pendingUnitCountForParent];
 	}
 
       // Remove child from parent
@@ -453,10 +485,11 @@ static void tls_current_progress_pop(void)
 - (void) becomeCurrentWithPendingUnitCount: (int64_t)unitCount
 {
   if ([self isEqual:[NSProgress currentProgress]])
-  {
-    [NSException raise: NSInvalidArgumentException
-                format: @"NSProgress object is already current on this thread %@", [NSThread currentThread]];
-  }
+    {
+      [NSException raise: NSInvalidArgumentException
+	format: @"NSProgress object is already current on this thread %@",
+	  [NSThread currentThread]];
+    }
 
   // Push the receiver onto the thread-local current progress stack.
   tls_current_progress_push(self);
@@ -525,14 +558,31 @@ static void tls_current_progress_pop(void)
 - (void) setTotalUnitCount: (int64_t)count
 {
   double ratio;
+  BOOL wasIndeterminate;
+  BOOL nowIndeterminate;
 
   GS_MUTEX_LOCK(internal->_lock);
+
+  wasIndeterminate = GSProgressIsIndeterminate(internal->_totalUnitCount,
+                                               internal->_completedUnitCount);
+  nowIndeterminate = GSProgressIsIndeterminate(count,
+                                               internal->_completedUnitCount);
+  if (wasIndeterminate != nowIndeterminate)
+    {
+      [self willChangeValueForKey: @"indeterminate"];
+    }
 
   ratio = (double)count / internal->_totalUnitCount;
   internal->_totalUnitCount = count;
   [self _updateCompletedUnitsBy: 0
-            fractionCompletedBy: (internal->_fractionCompleted / ratio) - internal->_fractionCompleted
-           unitCountForFraction: internal->_totalUnitCount];
+    fractionCompletedBy: (internal->_fractionCompleted / ratio)
+      - internal->_fractionCompleted
+    unitCountForFraction: internal->_totalUnitCount];
+
+  if (wasIndeterminate != nowIndeterminate)
+    {
+      [self didChangeValueForKey: @"indeterminate"];
+    }
 
   GS_MUTEX_UNLOCK(internal->_lock);
 }
@@ -556,7 +606,9 @@ static void tls_current_progress_pop(void)
   if (count != internal->_completedUnitCount)
     {
       int64_t deltaCompletedUnit = count - internal->_completedUnitCount;
-      double deltaFraction = deltaCompletedUnit / (double) internal->_totalUnitCount;
+
+      double deltaFraction
+	= deltaCompletedUnit / (double) internal->_totalUnitCount;
       [self _updateCompletedUnitsBy: deltaCompletedUnit
 		fractionCompletedBy: deltaFraction
 	       unitCountForFraction: internal->_totalUnitCount];
@@ -570,7 +622,15 @@ static void tls_current_progress_pop(void)
   double fraction;
 
   GS_MUTEX_LOCK(internal->_lock);
-  fraction = internal->_fractionCompleted;
+  if (GSProgressIsIndeterminate(internal->_totalUnitCount,
+                                internal->_completedUnitCount))
+    {
+      fraction = 0.0;
+    }
+  else
+    {
+      fraction = internal->_fractionCompleted;
+    }
   GS_MUTEX_UNLOCK(internal->_lock);
 
   return fraction;
@@ -591,6 +651,13 @@ static void tls_current_progress_pop(void)
   return cancellable;
 }
 
+- (void) setCancellable: (BOOL) cancellable
+{
+  GS_MUTEX_LOCK(internal->_lock);
+  internal->_cancellable = cancellable;
+  GS_MUTEX_UNLOCK(internal->_lock);
+}
+
 - (BOOL) isCancelled
 {
   BOOL cancelled;
@@ -604,6 +671,12 @@ static void tls_current_progress_pop(void)
 
 - (void) cancel
 {
+  /*
+   * You are still able to cancel a progress despite it being marked as
+   * non-cancellable. We therefore do not exit early when cancellable is set to
+   * true. This was tested on macOS 26.0 (25A354).
+   */
+
   if (!internal->_cancelled)
     {
       GS_MUTEX_LOCK(internal->_lock);
@@ -617,11 +690,11 @@ static void tls_current_progress_pop(void)
 
 	  // Cancel all child progresses
 	  children = internal->_children;
-	  FOR_IN(NSProgress*, child, children)
+	  GS_FOR_IN(NSProgress*, child, children)
 	    {
 	      [child cancel];
 	    }
-	  END_FOR_IN(children)
+	  GS_END_FOR(children)
 	}
       GS_MUTEX_UNLOCK(internal->_lock);
     }
@@ -667,7 +740,15 @@ static void tls_current_progress_pop(void)
   BOOL finished;
 
   GS_MUTEX_LOCK(internal->_lock);
-  finished = internal->_finished;
+  if (GSProgressIsIndeterminate(internal->_totalUnitCount,
+                                internal->_completedUnitCount))
+    {
+      finished = NO;
+    }
+  else
+    {
+      finished = internal->_finished;
+    }
   GS_MUTEX_UNLOCK(internal->_lock);
 
   return finished;
@@ -691,7 +772,14 @@ static void tls_current_progress_pop(void)
 
 - (BOOL) isIndeterminate
 {
-  return NO;
+  BOOL indeterminate;
+
+  GS_MUTEX_LOCK(internal->_lock);
+  indeterminate = GSProgressIsIndeterminate(internal->_totalUnitCount,
+                                            internal->_completedUnitCount);
+  GS_MUTEX_UNLOCK(internal->_lock);
+
+  return indeterminate;
 }
 
 - (BOOL) isOld
@@ -904,4 +992,3 @@ static void tls_current_progress_pop(void)
 }
 
 @end
-

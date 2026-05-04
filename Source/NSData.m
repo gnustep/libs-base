@@ -94,10 +94,10 @@
 #ifdef	HAVE_MMAP
 #include <sys/mman.h>
 
-#if	defined(HAVE_SYS_FCNTL_H)
-#  include	<sys/fcntl.h>
-#elif	defined(HAVE_FCNTL_H)
+#if	defined(HAVE_FCNTL_H)
 #  include	<fcntl.h>
+#elif	defined(HAVE_SYS_FCNTL_H)
+#  include	<sys/fcntl.h>
 #endif
 
 #ifndef	MAP_FAILED
@@ -1936,12 +1936,18 @@ failure:
 {
 #if defined(_WIN32)
   NSUInteger	length = [path length];
-  GSNativeChar	wthePath[length + 100];
-  GSNativeChar	wtheRealPath[length + 100];
+  NSUInteger	cap = MAX(length + 100, (NSUInteger)MAX_PATH + 1);
+  GSNativeChar	wthePath[cap];
+  GSNativeChar	wtheRealPath[cap];
+  GSNativeChar	wtheResolvedPath[cap];
+  const GSNativeChar	*destPathForMove = wtheRealPath;
   int		c;
   FILE		*theFile;
   BOOL		useAuxiliaryFile = NO;
   BOOL		error_BadPath = YES;
+
+  wthePath[0] = L'\0';
+  wtheResolvedPath[0] = L'\0';
 
   if (writeOptionsMask & NSDataWritingAtomic)
     {
@@ -1958,16 +1964,99 @@ failure:
 
   if (useAuxiliaryFile)
     {
-      /* Use the path name of the destination file as a prefix for the
-       * _wmktemp() call so that we can be sure that both files are on
-       * the same filesystem and the subsequent rename() will work. */
-      wcscpy(wthePath, wtheRealPath);
-      wcscat(wthePath, L"XXXXXX");
-      if (_wmktemp(wthePath) == 0)
+      GSNativeChar	wtheDir[cap];
+      GSNativeChar	wtheResolvedDir[cap];
+      GSNativeChar	*slash;
+      GSNativeChar	*backslash;
+      GSNativeChar	*sep;
+      GSNativeChar	*fileName;
+      const GSNativeChar *tempDir;
+      HANDLE		hDir;
+      DWORD		got;
+
+      /*
+       * Use the resolved destination directory for the temporary file so
+       * that both are on the same underlying volume (reparse points/mounts
+       * can otherwise make MoveFileExW fail with ERROR_NOT_SAME_DEVICE).
+       */
+      wcscpy(wtheDir, wtheRealPath);
+      slash = wcsrchr(wtheDir, L'/');
+      backslash = wcsrchr(wtheDir, L'\\');
+      sep = (slash > backslash) ? slash : backslash;
+      if (sep != 0)
 	{
-	  NSWarnMLog(@"mktemp (%@) failed - %@",
-	  [NSString stringWithCharacters: wthePath length: wcslen(wthePath)],
-	    [NSError _last]);
+	  size_t	dirLen;
+
+	  *sep = L'\0';
+
+	  dirLen = wcslen(wtheDir);
+	  fileName = wtheRealPath + dirLen;
+	  if (*fileName == L'/' || *fileName == L'\\')
+	    {
+	      fileName++;
+	    }
+	}
+      else
+	{
+	  wtheDir[0] = L'.';
+	  wtheDir[1] = L'\0';
+
+	  fileName = wtheRealPath;
+	}
+
+      tempDir = wtheDir;
+      hDir = CreateFileW(wtheDir, 0,
+	FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+	0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+      if (hDir != INVALID_HANDLE_VALUE)
+	{
+	  got = GetFinalPathNameByHandleW(hDir, wtheResolvedDir,
+	    (DWORD)(sizeof(wtheResolvedDir) / sizeof(GSNativeChar)),
+	    FILE_NAME_NORMALIZED);
+	  CloseHandle(hDir);
+	  if (got > 0 && got < (DWORD)(sizeof(wtheResolvedDir) / sizeof(GSNativeChar)))
+	    {
+	      tempDir = wtheResolvedDir;
+
+	      /* If we can build a resolved destination path, use it for
+	       * MoveFileExW so source and destination stay on the same
+	       * underlying volume.
+	       */
+	      if (fileName != NULL)
+		{
+		  size_t	dirLen = wcslen(wtheResolvedDir);
+		  size_t	nameLen = wcslen(fileName);
+		  size_t	capLen = (sizeof(wtheResolvedPath) / sizeof(GSNativeChar));
+
+		  if (dirLen + 1 + nameLen < capLen)
+		    {
+		      wcscpy(wtheResolvedPath, wtheResolvedDir);
+		      if (dirLen > 0
+			&& wtheResolvedPath[dirLen - 1] != L'\\'
+			&& wtheResolvedPath[dirLen - 1] != L'/')
+			{
+			  wtheResolvedPath[dirLen++] = L'\\';
+			  wtheResolvedPath[dirLen] = L'\0';
+			}
+		      wcscat(wtheResolvedPath, fileName);
+		      destPathForMove = wtheResolvedPath;
+		    }
+		  else
+		    {
+		      NSWarnMLog(@"Resolved destination path too long - "
+			"using original path for atomic rename");
+		    }
+		}
+	    }
+	}
+
+      if (GetTempFileNameW(tempDir, L"gsb", 0, wthePath) == 0)
+	{
+	  DWORD err = GetLastError();
+
+	  NSWarnMLog(@"GetTempFileName (%@) failed - %@",
+	    [NSString stringWithCharacters: tempDir length: wcslen(tempDir)],
+	    [NSError _systemError: err]);
 	  goto failure;
 	}
     }
@@ -2045,7 +2134,7 @@ failure:
        * and doesn't work if the destination file already exists ... so we
        * use a windoze specific move file function instead.
        */
-      if (MoveFileExW(wthePath, wtheRealPath, MOVEFILE_REPLACE_EXISTING) != 0)
+      if (MoveFileExW(wthePath, destPathForMove, MOVEFILE_REPLACE_EXISTING) != 0)
 	{
 	  c = 0;
 	}
@@ -2056,16 +2145,16 @@ failure:
 	  if (ERROR_CALL_NOT_IMPLEMENTED == err
 	    || ERROR_ACCESS_DENIED == err)
 	    {
-	      GSNativeChar	secondaryFile[length + 100];
+	      GSNativeChar	secondaryFile[cap];
 
 	      wcscpy(secondaryFile, wthePath);
 	      wcscat(secondaryFile, L"-delete");
 	      // Delete the intermediate name just in case
 	      DeleteFileW(secondaryFile);
 	      // Move the existing file to the temp name
-	      if (MoveFileW(wtheRealPath, secondaryFile) != 0)
+	      if (MoveFileW(destPathForMove, secondaryFile) != 0)
 		{
-		  if (MoveFileW(wthePath, wtheRealPath) != 0)
+		  if (MoveFileW(wthePath, destPathForMove) != 0)
 		    {
 		      c = 0;
 		      // Delete the old file if possible
@@ -2074,7 +2163,7 @@ failure:
 		  else
 		    {
 		      c = -1; // failure, restore the old file if possible
-		      MoveFileW(secondaryFile, wtheRealPath);
+		      MoveFileW(secondaryFile, destPathForMove);
 		    }
 		}
 	      else
@@ -2096,8 +2185,8 @@ failure:
           NSWarnMLog(@"Rename ('%@' to '%@') failed - %@",
 	    [NSString stringWithCharacters: wthePath
 				    length: wcslen(wthePath)],
-	    [NSString stringWithCharacters: wtheRealPath
-				    length: wcslen(wtheRealPath)],
+	    [NSString stringWithCharacters: destPathForMove
+				    length: wcslen(destPathForMove)],
 	    e);
           goto failure;
         }
@@ -2144,7 +2233,7 @@ failure:
   /*
    * Attempt to tidy up by removing temporary file on failure.
    */
-  if (useAuxiliaryFile)
+  if (useAuxiliaryFile && wthePath[0] != L'\0')
     {
       _wunlink(wthePath);
     }
@@ -2852,7 +2941,8 @@ failure:
 /**
  * Replace the content of the receiver which lies in aRange with
  * the specified length of data from the buffer pointed to by bytes.<br />
- * The size of the receiver is adjusted to allow for the change.
+ * The size of the receiver is adjusted to allow for the change.<br />
+ * The bytes argument may be NULL iff the length argument is zero.
  */
 - (void) replaceBytesInRange: (NSRange)aRange
 		   withBytes: (const void*)bytes
@@ -2878,7 +2968,7 @@ failure:
       [self setLength: need];
     }
   buf = [self mutableBytes];
-  if (0 == buf)
+  if (0 == buf && length > 0)
     {
       [NSException raise: NSInternalInconsistencyException
                   format: @"missing bytes in %@", NSStringFromSelector(_cmd)];
@@ -4602,7 +4692,7 @@ getBytes(void* dst, void* src, unsigned len, unsigned limit, unsigned *pos)
       growth = capacity/2;
       if (growth == 0)
 	{
-	  growth = 1;
+	  growth = 64;
 	}
     }
   if (size < length)
@@ -4732,7 +4822,7 @@ getBytes(void* dst, void* src, unsigned len, unsigned limit, unsigned *pos)
       growth = capacity/2;
       if (growth == 0)
 	{
-	  growth = 1;
+	  growth = 64;
 	}
     }
   if (size < length)

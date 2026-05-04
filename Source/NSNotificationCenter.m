@@ -67,17 +67,25 @@ static Class concrete = 0;
     }
 }
 
-+ (NSNotification*) notificationWithName: (NSString*)name
++ (NSNotification*) notificationWithName: (NSNotificationName)name
 				  object: (id)object
 			        userInfo: (NSDictionary*)info
 {
-  GSNotification	*n;
+  return AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()]
+    initWithName: name object: object userInfo: info]);
+}
 
-  n = (GSNotification*)NSAllocateObject(self, 0, NSDefaultMallocZone());
-  n->_name = [name copyWithZone: [self zone]];
-  n->_object = TEST_RETAIN(object);
-  n->_info = TEST_RETAIN(info);
-  return AUTORELEASE(n);
+- (instancetype) initWithName: (NSNotificationName)name
+		       object: (id)object
+		     userInfo: (NSDictionary*)info
+{
+  if ((self = [super init]))
+    {
+      _name = [name copyWithZone: [self zone]];
+      _object = TEST_RETAIN(object);
+      _info = TEST_RETAIN(info);
+    }
+  return self;
 }
 
 - (id) copyWithZone: (NSZone*)zone
@@ -103,7 +111,7 @@ static Class concrete = 0;
   [super dealloc];
 }
 
-- (NSString*) name
+- (NSNotificationName) name
 {
   return _name;
 }
@@ -856,13 +864,18 @@ static NSNotificationCenter *default_center = nil;
       if (n == 0)
 	{
 	  m = mapNew(TABLE);
-	  /*
-	   * As this is the first observation for the given name, we take a
+
+	  /* As this is the first observation for the given name, we take a
 	   * copy of the name so it cannot be mutated while in the map.
+	   *
+	   * We suppress static analyzer warnings about the copy (the
+	   * analyzer doesn't understand that we will release the name when
+	   * the map node is removed).
 	   */
-	  name = [name copyWithZone: NSDefaultMallocZone()];
-	  GSIMapAddPair(NAMED, (GSIMapKey)(id)name, (GSIMapVal)(void*)m);
-	  GS_CONSUMED(name)
+#ifdef	__clang_analyzer__
+	  [[clang::suppress]]
+#endif
+	  GSIMapAddPair(NAMED, (GSIMapKey)(id)[name copy], (GSIMapVal)(void*)m);
 	}
       else
 	{

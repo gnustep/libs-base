@@ -47,7 +47,6 @@
 #import "GNUstepBase/Unicode.h"
 #import "GNUstepBase/NSProcessInfo+GNUstepBase.h"
 #import "GNUstepBase/NSString+GNUstepBase.h"
-#import "GSFastEnumeration.h"
 #import "GSPrivate.h"
 
 static id       boolN = nil;
@@ -1528,7 +1527,7 @@ GSPropertyListFromStringsFormat(NSData *d)
 	error: NULL];
       if ([pl isKindOfClass: [NSDictionary class]])
 	{
-	  FOR_IN (id, key, pl)
+	  GS_FOR_IN (id, key, pl)
 	    {
 	      NSString	*val = [pl objectForKey: key]; 
 
@@ -1539,7 +1538,7 @@ GSPropertyListFromStringsFormat(NSData *d)
 		  break;
 		}
 	    }
-	  END_FOR_IN(pl)
+	  GS_END_FOR(pl)
 	}
       if (pl)
 	{
@@ -1731,6 +1730,7 @@ XString(NSString* obj, NSMutableData *output)
       unichar	*base;
       unichar	*map;
       unichar	c;
+      unichar	d;
       unsigned	len;
       unsigned	rpos;
       unsigned	wpos;
@@ -1758,8 +1758,15 @@ XString(NSString* obj, NSMutableData *output)
 		break;
 
 	      default:
-		if ((c < 0x20 && (c != 0x09 && c != 0x0A && c != 0x0D))
-		  || (c > 0xD7FF && c < 0xE000) || c > 0xFFFD)
+		if (c >= 0xD800 && c <= 0xDBFF && (rpos + 1) < end
+		  && (d = base[rpos + 1]) >= 0xDC00 && d <= 0xDFFF)
+		  {
+		    // Surrogate pair will be sent unescaped
+		    rpos++;
+		    len += 2;
+		  }
+		else if ((c < 0x20 && (c != 0x09 && c != 0x0A && c != 0x0D))
+		  || c > 0xFFFD)
 		  {
 		    if (osx)
 		      {
@@ -1820,8 +1827,16 @@ XString(NSString* obj, NSMutableData *output)
 		break;
 
 	      default:
-		if ((c < 0x20 && (c != 0x09 && c != 0x0A && c != 0x0D))
-		  || (c > 0xD7FF && c < 0xE000) || c > 0xFFFD)
+		if (c >= 0xD800 && c <= 0xDBFF && (rpos + 1) < end
+		  && (d = base[rpos + 1]) >= 0xDC00 && d <= 0xDFFF)
+		  {
+		    // Surrogate pair will be sent unescaped
+		    rpos++;
+		    map[wpos++] = c;
+		    map[wpos++] = d;
+		  }
+		else if ((c < 0x20 && (c != 0x09 && c != 0x0A && c != 0x0D))
+		  || c > 0xFFFD)
 		  {
 		    if (osx)
 		      {
@@ -2584,11 +2599,11 @@ static BOOL	classInitialized = NO;
  * <p>If <var>*str</var> is <code>nil</code>, create a <ref>GSMutableString</ref>.
  * Otherwise <var>*str</var> must be a GSMutableString.</p>
  * 
- * <p>Options:</p><ul>
- * <li><var>step</var> is the indent level.</li>
- * <li><var>forDescription</var> enables OpenStep formatting.</li>
- * <li><var>xml</var> enables XML formatting.</li>
- * </ul>
+ * <p>Options:</p><list>
+ * <item><var>step</var> is the indent level.</item>
+ * <item><var>forDescription</var> enables OpenStep formatting.</item>
+ * <item><var>xml</var> enables XML formatting.</item>
+ * </list>
  */
 GS_DECLARE void
 GSPropertyListMake(id obj, NSDictionary *loc, BOOL xml,
@@ -2642,7 +2657,7 @@ GSPropertyListMake(id obj, NSDictionary *loc, BOOL xml,
     {
       OAppend(obj, loc, 0, step, style, dest);
     }
-  tmp = [[NSString alloc] initWithData: dest encoding: NSASCIIStringEncoding];
+  tmp = [[NSString alloc] initWithData: dest encoding: NSUTF8StringEncoding];
   [*str appendString: tmp];
   RELEASE(tmp);
 }
@@ -2654,20 +2669,20 @@ checkPL(id aPropertyList, NSPropertyListFormat aFormat)
     {
       NSArray	*a = (NSArray*)aPropertyList;
 
-      FOR_IN(id, obj, a)
+      GS_FOR_IN(id, obj, a)
 	{
 	  if (NO == checkPL(obj, aFormat))
 	    {
 	      return NO;
 	    }
 	}
-      END_FOR_IN(a)
+      GS_END_FOR(a)
     }
   else if ([aPropertyList isKindOfClass: NSArrayClass])
     {
       NSDictionary	*d = (NSDictionary*)aPropertyList;
 
-      FOR_IN(id, obj, d)
+      GS_FOR_IN(id, obj, d)
 	{
 	  if (NO == checkPL(obj, aFormat))
 	    {
@@ -2679,7 +2694,7 @@ checkPL(id aPropertyList, NSPropertyListFormat aFormat)
 	      return NO;
 	    }
 	}
-      END_FOR_IN(d)
+      GS_END_FOR(d)
     }
   else if (NO == [aPropertyList isKindOfClass: NSStringClass]
     && NO == [aPropertyList isKindOfClass: NSDataClass])
@@ -2798,7 +2813,7 @@ checkPL(id aPropertyList, NSPropertyListFormat aFormat)
         }
     }
 
-  if (errorStr == nil)
+  if (nil == errorStr)
     {
       switch (format)
         {
@@ -2849,26 +2864,47 @@ checkPL(id aPropertyList, NSPropertyListFormat aFormat)
           break;
 
         case NSPropertyListGNUstepBinaryFormat:
-          if (anOption == NSPropertyListImmutable)
+          NS_DURING
             {
-              result = [NSDeserializer deserializePropertyListFromData: data
-                                                     mutableContainers: NO];
+              if (anOption == NSPropertyListImmutable)
+                {
+                  result = [NSDeserializer
+		    deserializePropertyListFromData: data
+		    mutableContainers: NO];
+                }
+              else
+                {
+                  result = [NSDeserializer
+		    deserializePropertyListFromData: data
+		    mutableContainers: YES];
+                }
             }
-          else
+          NS_HANDLER
             {
-              result = [NSDeserializer deserializePropertyListFromData: data
-                                                     mutableContainers: YES];
+              errorStr = [localException reason];
+            }
+          NS_ENDHANDLER
+          if (result == nil && errorStr == nil)
+            {
+              errorStr = @"failed to parse binary property list";
             }
           break;
           
         case NSPropertyListBinaryFormat_v1_0:
           {
-            GSBinaryPLParser	*p = [GSBinaryPLParser alloc];
+	    NS_DURING
+	      {
+                GSBinaryPLParser	*p = [GSBinaryPLParser alloc];
             
-            p = [p initWithData: data mutability: anOption];
-	    /* to avoid a leak on exception, autorelease before parse
-	     */
-            result = [AUTORELEASE(p) rootObject];
+		p = [p initWithData: data mutability: anOption];
+		result = AUTORELEASE(RETAIN([p rootObject]));
+		RELEASE(p);
+	      }
+	    NS_HANDLER
+	      {
+                errorStr = [localException reason];
+	      }
+	    NS_ENDHANDLER
           }
           break;
           
@@ -3049,7 +3085,13 @@ checkPL(id aPropertyList, NSPropertyListFormat aFormat)
 	  [NSException raise: NSGenericException
 		      format: @"Unknown table size %d", saved];
 	}
-      else if (table_start + object_count * offset_size > _length)
+      /* The obvious form of the bound,
+       *   table_start + object_count * offset_size > _length,
+       * overflows on unsigned multiplication; take care when editing.
+       * See Tests/base/NSPropertyList/bplist-overflow-bounds.m.
+       */
+      else if (table_start > _length
+	|| object_count > (_length - table_start) / offset_size)
         {
 	  DESTROY(self);	// Bad format
 	  [NSException raise: NSGenericException
