@@ -53,6 +53,7 @@ extern "C" {
  */
 GS_EXPORT_CLASS
 @interface GS_GENERIC_CLASS(NSOrderedSet, __covariant ElementT) : NSObject <NSCoding,
+  NSSecureCoding,
   NSCopying,
   NSMutableCopying,
   NSFastEnumeration>

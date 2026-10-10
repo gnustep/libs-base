@@ -99,6 +99,11 @@ static NSNull	*null = 0;
   return null;
 }
 
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
 }
