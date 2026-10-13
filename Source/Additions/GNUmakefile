@@ -31,6 +31,7 @@ include ../../config.mak
 SUBPROJECT_NAME = Additions
 
 Additions_C_FILES =\
+	GSArc4Random.c \
 	GSTypeEncoding.c \
 
 Additions_OBJC_FILES =\

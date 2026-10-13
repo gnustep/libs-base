@@ -131,6 +131,7 @@ libgnustep-base.def
 
 GNUSTEPBASE_HEADERS = \
 GCObject.h \
+GSArc4Random.h \
 GSBoxWeak.h \
 GSBlocks.h \
 GSVersionMacros.h \

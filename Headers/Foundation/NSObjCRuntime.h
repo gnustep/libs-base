@@ -38,6 +38,7 @@
 #import	<GNUstepBase/GSConfig.h>
 #import	<GNUstepBase/GNUstep.h>
 #import	<GNUstepBase/GSBlocks.h>
+#import	<GNUstepBase/GSArc4Random.h>
 
 #include <stdarg.h>
 #include <limits.h>
