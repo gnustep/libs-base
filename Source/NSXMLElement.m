@@ -637,6 +637,57 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
   cleanup_namespaces(theNode, ns);
 }
 
+/* The declaration in scope above node, else a placeholder in the document. */
+static xmlNsPtr
+replacement_ns(xmlNodePtr node, xmlNsPtr ns)
+{
+  xmlNsPtr      found;
+
+  found = xmlSearchNs(node->doc, node->parent, ns->prefix);
+  if (found != NULL && xmlStrEqual(found->href, ns->href))
+    {
+      return found;
+    }
+  if (node->doc == NULL || xmlSearchNs(node->doc, node, (const xmlChar *)"xml") == NULL)
+    {
+      return NULL;
+    }
+  for (found = node->doc->oldNs; found != NULL; found = found->next)
+    {
+      if (xmlStrEqual(found->prefix, ns->prefix) && xmlStrEqual(found->href, ns->href))
+        {
+          return found;
+        }
+    }
+  found = xmlNewNs(NULL, ns->href, ns->prefix);
+  found->next = node->doc->oldNs->next;
+  node->doc->oldNs->next = found;
+  return found;
+}
+
+/* Point the tree's users of one namespace at another. */
+static void
+rebind_ns(xmlNodePtr node, xmlNsPtr from, xmlNsPtr to)
+{
+  if ((node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE) && node->ns == from)
+    {
+      node->ns = to;
+    }
+  if (node->type == XML_ELEMENT_NODE)
+    {
+      xmlNodePtr        child;
+
+      for (child = (xmlNodePtr)node->properties; child != NULL; child = child->next)
+        {
+          rebind_ns(child, from, to);
+        }
+      for (child = node->children; child != NULL; child = child->next)
+        {
+          rebind_ns(child, from, to);
+        }
+    }
+}
+
 - (void) removeNamespaceForPrefix: (NSString*)name
 {
   xmlNodePtr theNode = internal->node.node;
@@ -661,10 +712,7 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
                   last->next = cur->next;
                 }
               cur->next = NULL;
-              if (theNode->ns == cur)
-                {
-                  theNode->ns = NULL;
-                }
+              rebind_ns(theNode, cur, replacement_ns(theNode, cur));
               xmlFreeNs(cur);
               return;
             }
