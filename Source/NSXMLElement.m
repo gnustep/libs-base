@@ -518,13 +518,24 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
   if ((nil != prefix) && [prefix length] > 0)
     {
       NSXMLNode *ns = [self namespaceForPrefix: prefix];
+      NSString *localName = [[self class] localNameForName: name];
+      xmlAttrPtr attribute;
 
       if (nil != ns)
         {
-          NSString *localName = [[self class] localNameForName: name];
-
           // Namespace nodes have the URI as their stringValue
           return [self attributeForLocalName: localName URI: [ns stringValue]];
+        }
+      /* Out of a tree, its namespace may be declared nowhere in scope. */
+      for (attribute = internal->node.node->properties; attribute != NULL;
+        attribute = attribute->next)
+        {
+          if (attribute->ns != NULL
+            && xmlStrEqual(attribute->ns->prefix, XMLSTRING(prefix))
+            && xmlStrEqual(attribute->name, XMLSTRING(localName)))
+            {
+              return [NSXMLNode _objectForNode: (xmlNodePtr)attribute];
+            }
         }
     }
 
