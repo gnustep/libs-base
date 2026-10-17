@@ -1026,8 +1026,9 @@ write_callback(char *ptr, size_t size, size_t nmemb, void *userdata)
 
       /* Configure initial task data
        */
-      [internal->_taskData setObject: [NSMutableDictionary dictionary]
-			      forKey: @"headers"];
+      [internal->_taskData
+	setObject: [_GSMutableInsensitiveDictionary dictionary]
+	   forKey: @"headers"];
     }
 
   return self;
