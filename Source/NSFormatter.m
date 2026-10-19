@@ -26,6 +26,71 @@
 
 #import "common.h"
 #import "Foundation/NSFormatter.h"
+#import "Foundation/NSArray.h"
+#import "Foundation/NSDictionary.h"
+#import "Foundation/NSKeyValueCoding.h"
+#import "GSPrivate.h"
+
+void
+GSPrivateSetFormatterAttributes(NSFormatter *formatter,
+  NSDictionary *attributes, NSArray *first)
+{
+  NSMutableArray	*keys = [NSMutableArray array];
+  NSArray		*rest;
+  NSEnumerator		*e;
+  NSString		*key;
+
+  e = [first objectEnumerator];
+  while ((key = [e nextObject]) != nil)
+    {
+      if ([attributes objectForKey: key] != nil)
+	{
+	  [keys addObject: key];
+	}
+    }
+  rest = [[attributes allKeys] sortedArrayUsingSelector: @selector(compare:)];
+  e = [rest objectEnumerator];
+  while ((key = [e nextObject]) != nil)
+    {
+      if ([keys containsObject: key] == NO)
+	{
+	  [keys addObject: key];
+	}
+    }
+
+  e = [keys objectEnumerator];
+  while ((key = [e nextObject]) != nil)
+    {
+      NSString	*setter;
+
+      if ([key length] == 0)
+	{
+	  continue;
+	}
+      setter = [NSString stringWithFormat: @"set%@%@:",
+	[[key substringToIndex: 1] uppercaseString], [key substringFromIndex: 1]];
+      if ([formatter respondsToSelector: NSSelectorFromString(setter)])
+	{
+	  [formatter setValue: [attributes objectForKey: key] forKey: key];
+	}
+    }
+}
+
+void
+GSPrivateFormatterRecord(NSMutableDictionary **settings, NSString *key,
+  id value)
+{
+  if (nil == value)
+    {
+      [*settings removeObjectForKey: key];
+      return;
+    }
+  if (nil == *settings)
+    {
+      *settings = [NSMutableDictionary new];
+    }
+  [*settings setObject: value forKey: key];
+}
 
 @implementation NSFormatter
 

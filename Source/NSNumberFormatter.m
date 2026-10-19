@@ -42,10 +42,12 @@
   void		*_formatter; \
   id		_symbols[MAX_SYMBOLS]; \
   id		_textAttributes[MAX_TEXTATTRIBUTES]; \
-  int		_attributes[MAX_ATTRIBUTES]
+  int		_attributes[MAX_ATTRIBUTES]; \
+  NSMutableDictionary	*_settings
 
 #import "common.h"
 #define	EXPOSE_NSNumberFormatter_IVARS	1
+#import "Foundation/NSArray.h"
 #import "Foundation/NSAttributedString.h"
 #import "Foundation/NSDecimalNumber.h"
 #import "Foundation/NSDictionary.h"
@@ -527,6 +529,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
       int	idx;
 
       GS_COPY_INTERNAL(o, zone)
+      GSIVar(o,_settings) = [internal->_settings mutableCopyWithZone: zone];
       IF_NO_ARC(
 	[GSIVar(o,_locale) retain];
 	for (idx = 0; idx < MAX_SYMBOLS; ++idx)
@@ -565,6 +568,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
       int idx;
 
       RELEASE(internal->_locale);
+      RELEASE(internal->_settings);
 #if GS_USE_ICU == 1
       unum_close (internal->_formatter);
 #endif
@@ -605,6 +609,81 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) encodeWithCoder: (NSCoder*)encoder
 {
+  if ([encoder allowsKeyedCoding])
+    {
+      NSMutableDictionary	*attributes;
+      NSNumberFormatterBehavior	behavior = [self formatterBehavior];
+      id			value;
+
+      if (NSNumberFormatterBehavior10_0 == behavior)
+        {
+          attributes = [NSMutableDictionary dictionary];
+          [attributes setObject: [NSNumber numberWithBool:
+            _hasThousandSeparators] forKey: @"usesGroupingSeparator"];
+          if (nil != _positiveFormat)
+            {
+              [attributes setObject: _positiveFormat
+                             forKey: @"positiveFormat"];
+            }
+          if (nil != _negativeFormat)
+            {
+              [attributes setObject: _negativeFormat
+                             forKey: @"negativeFormat"];
+            }
+          if (nil != _attributedStringForZero)
+            {
+              [attributes setObject: _attributedStringForZero
+                             forKey: @"attributedStringForZero"];
+            }
+        }
+      else
+        {
+          behavior = NSNumberFormatterBehavior10_4;
+          attributes = [NSMutableDictionary dictionary];
+          if (nil != internal->_settings)
+            {
+              [attributes addEntriesFromDictionary: internal->_settings];
+            }
+        }
+      /* These are always written, as macOS does. */
+      [attributes setObject: [NSNumber numberWithUnsignedInteger: behavior]
+                     forKey: @"formatterBehavior"];
+      [attributes setObject: [NSNumber numberWithBool: _allowsFloats]
+                     forKey: @"allowsFloats"];
+      if (nil != (value = [self nilSymbol]))
+        {
+          [attributes setObject: value forKey: @"nilSymbol"];
+        }
+      if (nil != (value = [self positiveInfinitySymbol]))
+        {
+          [attributes setObject: value forKey: @"positiveInfinitySymbol"];
+        }
+      if (nil != (value = [self negativeInfinitySymbol]))
+        {
+          [attributes setObject: value forKey: @"negativeInfinitySymbol"];
+        }
+      [encoder encodeObject: attributes forKey: @"NS.attributes"];
+
+      [encoder encodeBool: _allowsFloats forKey: @"NS.allowsfloats"];
+      [encoder encodeBool: _hasThousandSeparators forKey: @"NS.hasthousands"];
+      [encoder encodeBool: _localizesFormat forKey: @"NS.localized"];
+      [encoder encodeObject: [self decimalSeparator] forKey: @"NS.decimal"];
+      [encoder encodeObject: [self thousandSeparator] forKey: @"NS.thousand"];
+      [encoder encodeObject: _maximum forKey: @"NS.max"];
+      [encoder encodeObject: _minimum forKey: @"NS.min"];
+      [encoder encodeObject: _attributedStringForNil forKey: @"NS.nil"];
+      [encoder encodeObject: _attributedStringForNotANumber
+                     forKey: @"NS.nan"];
+      [encoder encodeObject: _attributedStringForZero forKey: @"NS.zero"];
+      [encoder encodeObject: _positiveFormat forKey: @"NS.positiveformat"];
+      [encoder encodeObject: _negativeFormat forKey: @"NS.negativeformat"];
+      [encoder encodeObject: _attributesForPositiveValues
+                     forKey: @"NS.positiveattrs"];
+      [encoder encodeObject: _attributesForNegativeValues
+                     forKey: @"NS.negativeattrs"];
+      [encoder encodeObject: _roundingBehavior forKey: @"NS.rounding"];
+      return;
+    }
   [encoder encodeValueOfObjCType: @encode(BOOL) at: &_hasThousandSeparators];
   [encoder encodeValueOfObjCType: @encode(BOOL) at: &_allowsFloats];
   [encoder encodeValueOfObjCType: @encode(BOOL) at: &_localizesFormat];
@@ -761,12 +840,15 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 #endif
       
       [self setMaximumFractionDigits: 0];
+      DESTROY(internal->_settings);
     }  
   return self;
 }
 
 - (id) initWithCoder: (NSCoder*)decoder
 {
+  NSDictionary	*attributes;
+
   /* We can call our -init method to set up default values, then
    * override settings with information from the archive.
    */
@@ -778,79 +860,103 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
   if ([decoder allowsKeyedCoding])
     {
-      if ([decoder containsValueForKey: @"NS.allowsfloats"])
+      attributes = [decoder decodeObjectForKey: @"NS.attributes"];
+      if (NO == [attributes isKindOfClass: [NSDictionary class]])
         {
-	  [self setAllowsFloats:
-	    [decoder decodeBoolForKey: @"NS.allowsfloats"]];
-	}
-      if ([decoder containsValueForKey: @"NS.decimal"])
+          attributes = nil;
+        }
+      /* With the 10.4 behaviour NS.attributes holds every setting, and
+       * the 10.0 keys only repeat some of them for older readers.
+       */
+      if (nil != attributes
+        && [[attributes objectForKey: @"formatterBehavior"] intValue]
+        == NSNumberFormatterBehavior10_0)
         {
-	  [self setDecimalSeparator:
-	    [decoder decodeObjectForKey: @"NS.decimal"]];
-	}
-      if ([decoder containsValueForKey: @"NS.hasthousands"])
+          [self setFormatterBehavior: NSNumberFormatterBehavior10_0];
+        }
+      if (nil == attributes
+        || [self formatterBehavior] == NSNumberFormatterBehavior10_0)
         {
-	  [self setHasThousandSeparators:
-	    [decoder decodeBoolForKey: @"NS.hasthousands"]];
-	}
-      if ([decoder containsValueForKey: @"NS.localized"])
+	  if ([decoder containsValueForKey: @"NS.allowsfloats"])
+	    {
+	      [self setAllowsFloats:
+		[decoder decodeBoolForKey: @"NS.allowsfloats"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.decimal"])
+	    {
+	      [self setDecimalSeparator:
+		[decoder decodeObjectForKey: @"NS.decimal"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.hasthousands"])
+	    {
+	      [self setHasThousandSeparators:
+		[decoder decodeBoolForKey: @"NS.hasthousands"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.localized"])
+	    {
+	      [self setLocalizesFormat:
+		[decoder decodeBoolForKey: @"NS.localized"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.max"])
+	    {
+	      [self setMaximum: [decoder decodeObjectForKey: @"NS.max"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.min"])
+	    {
+	      [self setMinimum: [decoder decodeObjectForKey: @"NS.min"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.nan"])
+	    {
+	      [self setAttributedStringForNotANumber:
+		[decoder decodeObjectForKey: @"NS.nan"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.negativeattrs"])
+	    {
+	      [self setTextAttributesForNegativeValues:
+		[decoder decodeObjectForKey: @"NS.negativeattrs"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.negativeformat"])
+	    {
+	      [self setNegativeFormat:
+		[decoder decodeObjectForKey: @"NS.negativeformat"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.nil"])
+	    {
+	      [self setAttributedStringForNil:
+		[decoder decodeObjectForKey: @"NS.nil"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.positiveattrs"])
+	    {
+	      [self setTextAttributesForPositiveValues:
+		[decoder decodeObjectForKey: @"NS.positiveattrs"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.positiveformat"])
+	    {
+	      [self setPositiveFormat:
+		[decoder decodeObjectForKey: @"NS.positiveformat"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.rounding"])
+	    {
+	      [self setRoundingBehavior:
+		[decoder decodeObjectForKey: @"NS.rounding"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.thousand"])
+	    {
+	      [self setThousandSeparator:
+		[decoder decodeObjectForKey: @"NS.thousand"]];
+	    }
+	  if ([decoder containsValueForKey: @"NS.zero"])
+	    {
+	      [self setAttributedStringForZero:
+		[decoder decodeObjectForKey: @"NS.zero"]];
+	    }
+        }
+      if (nil != attributes)
         {
-	  [self setLocalizesFormat:
-	    [decoder decodeBoolForKey: @"NS.localized"]];
-	}
-      if ([decoder containsValueForKey: @"NS.max"])
-        {
-	  [self setMaximum: [decoder decodeObjectForKey: @"NS.max"]];
-	}
-      if ([decoder containsValueForKey: @"NS.min"])
-        {
-	  [self setMinimum: [decoder decodeObjectForKey: @"NS.min"]];
-	}
-      if ([decoder containsValueForKey: @"NS.nan"])
-        {
-	  [self setAttributedStringForNotANumber:
-	    [decoder decodeObjectForKey: @"NS.nan"]];
-	}
-      if ([decoder containsValueForKey: @"NS.negativeattrs"])
-        {
-	  [self setTextAttributesForNegativeValues:
-	    [decoder decodeObjectForKey: @"NS.negativeattrs"]];
-	}
-      if ([decoder containsValueForKey: @"NS.negativeformat"])
-        {
-	  [self setNegativeFormat:
-	    [decoder decodeObjectForKey: @"NS.negativeformat"]];
-	}
-      if ([decoder containsValueForKey: @"NS.nil"])
-        {
-	  [self setAttributedStringForNil:
-	    [decoder decodeObjectForKey: @"NS.nil"]];
-	}
-      if ([decoder containsValueForKey: @"NS.positiveattrs"])
-        {
-	  [self setTextAttributesForPositiveValues:
-	    [decoder decodeObjectForKey: @"NS.positiveattrs"]];
-	}
-      if ([decoder containsValueForKey: @"NS.positiveformat"])
-        {
-	  [self setPositiveFormat:
-	    [decoder decodeObjectForKey: @"NS.positiveformat"]];
-	}
-      if ([decoder containsValueForKey: @"NS.rounding"])
-        {
-	  [self setRoundingBehavior:
-	    [decoder decodeObjectForKey: @"NS.rounding"]];
-	}
-      if ([decoder containsValueForKey: @"NS.thousand"])
-        {
-	  [self setThousandSeparator:
-	    [decoder decodeObjectForKey: @"NS.thousand"]];
-	}
-      if ([decoder containsValueForKey: @"NS.zero"])
-        {
-	  [self setAttributedStringForZero:
-	    [decoder decodeObjectForKey: @"NS.zero"]];
-	}
+          GSPrivateSetFormatterAttributes(self, attributes,
+            [NSArray arrayWithObjects: @"formatterBehavior", @"locale",
+              @"numberStyle", nil]);
+        }
     }
   else
     {
@@ -950,6 +1056,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setDecimalSeparator: (NSString*)newSeparator
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"decimalSeparator",
+    newSeparator);
   if (MYBEHAVIOR == NSNumberFormatterBehavior10_4
     || MYBEHAVIOR == NSNumberFormatterBehaviorDefault)
     {
@@ -1006,24 +1114,28 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMaximum: (NSNumber*)aMaximum
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"maximum", aMaximum);
   // FIXME: NSNumberFormatterBehavior10_4
   ASSIGN(_maximum, aMaximum);
 }
 
 - (void) setMinimum: (NSNumber*)aMinimum
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"minimum", aMinimum);
   // FIXME: NSNumberFormatterBehavior10_4
   ASSIGN(_minimum, aMinimum);
 }
 
 - (void) setNegativeFormat: (NSString*)aFormat
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"negativeFormat", aFormat);
   // FIXME: Should extract separators and attributes
   ASSIGN(_negativeFormat, aFormat);
 }
 
 - (void) setPositiveFormat: (NSString*)aFormat
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"positiveFormat", aFormat);
   // FIXME: Should extract separators and attributes
   ASSIGN(_positiveFormat, aFormat);
 }
@@ -1035,11 +1147,15 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForNegativeValues: (NSDictionary*)newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNegativeValues",
+    newAttributes);
   ASSIGN(_attributesForNegativeValues, newAttributes);
 }
 
 - (void) setTextAttributesForPositiveValues: (NSDictionary*)newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForPositiveValues",
+    newAttributes);
   ASSIGN(_attributesForPositiveValues, newAttributes);
 }
 
@@ -1540,6 +1656,11 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setNumberStyle: (NSNumberFormatterStyle) style
 {
+  if (style != internal->_style)
+    {
+      GSPrivateFormatterRecord(&internal->_settings, @"numberStyle",
+        [NSNumber numberWithInteger: style]);
+    }
   internal->_style = style;
   [self _resetUNumberFormat];
 }
@@ -1551,6 +1672,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setGeneratesDecimalNumbers: (BOOL) flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"generatesDecimalNumbers",
+    [NSNumber numberWithBool: flag]);
   internal->_genDecimal = flag;
 }
 
@@ -1561,6 +1684,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setLocale: (NSLocale *)locale
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"locale", locale);
   if (nil == locale)
     {
       locale = [NSLocale currentLocale];
@@ -1580,6 +1704,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setRoundingIncrement: (NSNumber *) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"roundingIncrement", number);
   switch ([number objCType][0])
     {
       case 'd':
@@ -1605,6 +1730,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setRoundingMode: (NSNumberFormatterRoundingMode) mode
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"roundingMode",
+    [NSNumber numberWithInteger: mode]);
   [internal setAttribute: NSToICURoundingMode(mode) forKey: UNUM_ROUNDING_MODE];
 }
 
@@ -1616,6 +1743,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setFormatWidth: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"formatWidth",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_FORMAT_WIDTH];
 }
 
@@ -1626,6 +1755,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMultiplier: (NSNumber *) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"multiplier", number);
   [internal setAttribute: [number intValue] forKey: UNUM_MULTIPLIER];
 }
 
@@ -1637,6 +1767,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPercentSymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"percentSymbol", string);
   [internal setSymbol: string forKey: UNUM_PERCENT_SYMBOL];
 }
 
@@ -1647,6 +1778,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPerMillSymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"perMillSymbol", string);
   [internal setSymbol: string forKey: UNUM_PERMILL_SYMBOL];
 }
 
@@ -1657,6 +1789,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMinusSign: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"minusSign", string);
   [internal setSymbol: string forKey: UNUM_MINUS_SIGN_SYMBOL];
 }
 
@@ -1667,6 +1800,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPlusSign: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"plusSign", string);
   [internal setSymbol: string forKey: UNUM_PLUS_SIGN_SYMBOL];
 }
 
@@ -1677,6 +1811,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setExponentSymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"exponentSymbol", string);
   [internal setSymbol: string forKey: UNUM_EXPONENTIAL_SYMBOL];
 }
 
@@ -1687,6 +1822,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setZeroSymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"zeroSymbol", string);
   [internal setSymbol: string forKey: UNUM_ZERO_DIGIT_SYMBOL];
 }
 
@@ -1707,6 +1843,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setNotANumberSymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"notANumberSymbol", string);
   [internal setSymbol: string forKey: UNUM_NAN_SYMBOL];
 }
 
@@ -1740,6 +1877,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setCurrencySymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"currencySymbol", string);
   [internal setSymbol: string forKey: UNUM_CURRENCY_SYMBOL];
 }
 
@@ -1750,6 +1888,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setCurrencyCode: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"currencyCode", string);
   [internal setSymbol: string forKey: UNUM_CURRENCY_CODE];
 }
 
@@ -1760,6 +1899,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setInternationalCurrencySymbol: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"internationalCurrencySymbol",
+    string);
   [internal setSymbol: string forKey: UNUM_INTL_CURRENCY_SYMBOL];
 }
 
@@ -1771,6 +1912,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPositivePrefix: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"positivePrefix", string);
   [internal setTextAttribute: string forKey: UNUM_POSITIVE_PREFIX];
 }
 
@@ -1781,6 +1923,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPositiveSuffix: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"positiveSuffix", string);
   [internal setTextAttribute: string forKey: UNUM_POSITIVE_SUFFIX];
 }
 
@@ -1791,6 +1934,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setNegativePrefix: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"negativePrefix", string);
   [internal setTextAttribute: string forKey: UNUM_NEGATIVE_PREFIX];
 }
 
@@ -1801,6 +1945,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setNegativeSuffix: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"negativeSuffix", string);
   [internal setTextAttribute: string forKey: UNUM_NEGATIVE_SUFFIX];
 }
 
@@ -1812,6 +1957,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForZero: (NSDictionary *) newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForZero",
+    newAttributes);
   return;  // FIXME
 }
 
@@ -1822,6 +1969,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForNil: (NSDictionary *) newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNil",
+    newAttributes);
   return;
 }
 
@@ -1832,6 +1981,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForNotANumber: (NSDictionary *) newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNotANumber",
+    newAttributes);
   return; // FIXME
 }
 
@@ -1842,6 +1993,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForPositiveInfinity: (NSDictionary *) newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForPositiveInfinity",
+    newAttributes);
   return; // FIXME
 }
 
@@ -1852,6 +2005,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setTextAttributesForNegativeInfinity: (NSDictionary *) newAttributes
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNegativeInfinity",
+    newAttributes);
   return; // FIXME
 }
 
@@ -1863,6 +2018,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setGroupingSeparator: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"groupingSeparator", string);
   [internal setSymbol: string forKey: UNUM_GROUPING_SEPARATOR_SYMBOL];
 }
 
@@ -1873,6 +2029,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setUsesGroupingSeparator: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"usesGroupingSeparator",
+    [NSNumber numberWithBool: flag]);
 #if GS_USE_ICU == 1
   [internal setBool: flag forKey: UNUM_GROUPING_USED];
 #else
@@ -1887,6 +2045,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setAlwaysShowsDecimalSeparator: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"alwaysShowsDecimalSeparator",
+    [NSNumber numberWithBool: flag]);
 #if GS_USE_ICU == 1
   [internal setBool: flag forKey: UNUM_DECIMAL_ALWAYS_SHOWN];
 #else
@@ -1901,6 +2061,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setCurrencyDecimalSeparator: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"currencyDecimalSeparator",
+    string);
   [internal setSymbol: string forKey: UNUM_MONETARY_SEPARATOR_SYMBOL];
 }
 
@@ -1911,6 +2073,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setGroupingSize: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"groupingSize",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_GROUPING_SIZE];
 }
 
@@ -1925,6 +2089,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setSecondaryGroupingSize: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"secondaryGroupingSize",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_SECONDARY_GROUPING_SIZE];
 }
 
@@ -1940,6 +2106,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPaddingCharacter: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"paddingCharacter", string);
   [internal setTextAttribute: string forKey: UNUM_PADDING_CHARACTER];
 }
 
@@ -1950,6 +2117,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPaddingPosition: (NSNumberFormatterPadPosition) position
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"paddingPosition",
+    [NSNumber numberWithInteger: position]);
   [internal setAttribute: NSToICUPadPosition(position)
 		  forKey: UNUM_PADDING_POSITION];
 }
@@ -1962,6 +2131,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMinimumIntegerDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"minimumIntegerDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MIN_INTEGER_DIGITS];
 }
 
@@ -1972,6 +2143,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMinimumFractionDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"minimumFractionDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MIN_FRACTION_DIGITS];
 }
 
@@ -1982,6 +2155,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMaximumIntegerDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"maximumIntegerDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MAX_INTEGER_DIGITS];
 }
 
@@ -1992,6 +2167,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMaximumFractionDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"maximumFractionDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MAX_FRACTION_DIGITS];
 }
 
@@ -2093,6 +2270,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setUsesSignificantDigits: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"usesSignificantDigits",
+    [NSNumber numberWithBool: flag]);
 #if GS_USE_ICU == 1
   [internal setBool: flag forKey: UNUM_SIGNIFICANT_DIGITS_USED];
 #else
@@ -2107,6 +2286,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMinimumSignificantDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"minimumSignificantDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MIN_SIGNIFICANT_DIGITS];
 }
 
@@ -2117,6 +2298,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setMaximumSignificantDigits: (NSUInteger) number
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"maximumSignificantDigits",
+    [NSNumber numberWithUnsignedInteger: number]);
   [internal setAttribute: number forKey: UNUM_MAX_SIGNIFICANT_DIGITS];
 }
 
@@ -2128,6 +2311,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setCurrencyGroupingSeparator: (NSString *) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"currencyGroupingSeparator",
+    string);
   [internal setSymbol: string forKey: UNUM_MONETARY_GROUPING_SEPARATOR_SYMBOL];
 }
 
@@ -2139,6 +2324,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setLenient: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"lenient",
+    [NSNumber numberWithBool: flag]);
   [internal setBool: flag forKey: UNUM_LENIENT_PARSE];
 }
 
@@ -2150,6 +2337,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (void) setPartialStringValidationEnabled: (BOOL) enabled
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"partialStringValidationEnabled",
+    [NSNumber numberWithBool: enabled]);
   return;
 }
 
