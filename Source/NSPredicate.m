@@ -89,6 +89,7 @@ extern void     GSPropertyListMake(id,NSDictionary*,BOOL,BOOL,unsigned,id*);
 - (NSExpression *) parseAdditionExpression;
 - (NSExpression *) parseBinaryExpression;
 - (NSExpression *) parseSimpleExpression;
+- (NSString *) parseQuotedLiteral: (unichar)quote;
 
 @end
 
@@ -475,21 +476,17 @@ argumentsFromFormat(NSString *format, va_list args)
                 break;
             }
         }
-      else if (c == '\'')
+      else if (c == '\'' || c == '"')
         {
           while (*ptr != 0)
             {
-              if (*ptr++ == '\'')
+              char      d = *ptr++;
+
+              if (d == '\\' && *ptr != 0)
                 {
-                  break;
+                  ptr++;
                 }
-            }
-        }
-      else if (c == '"')
-        {
-          while (*ptr != 0)
-            {
-              if (*ptr++ == '"')
+              else if (d == c)
                 {
                   break;
                 }
@@ -4731,6 +4728,79 @@ GSKeyPathIfKeyPath(NSExpression *expression)
   return [NSExpression expressionForKeyPath: ident];
 }
 
+/* Up to n digits of the base given, as one character. */
+static unichar
+scanDigits(NSString *string, NSUInteger *location, unsigned n, unsigned base)
+{
+  NSUInteger	length = [string length];
+  unichar	value = 0;
+
+  while (n-- > 0 && *location < length)
+    {
+      unichar	c = [string characterAtIndex: *location];
+      unsigned	digit;
+
+      if (c >= '0' && c <= '9')
+	digit = c - '0';
+      else if (c >= 'a' && c <= 'f')
+	digit = c - 'a' + 10;
+      else if (c >= 'A' && c <= 'F')
+	digit = c - 'A' + 10;
+      else
+	break;
+      if (digit >= base)
+	break;
+      value = value * base + digit;
+      (*location)++;
+    }
+  return value;
+}
+
+- (NSString *) parseQuotedLiteral: (unichar)quote
+{
+  NSString		*string = [self string];
+  NSUInteger		length = [string length];
+  NSUInteger		start = [self scanLocation];
+  NSUInteger		location = start;
+  NSMutableString	*result = [NSMutableString string];
+
+  while (location < length)
+    {
+      unichar	c = [string characterAtIndex: location++];
+
+      if (c == quote)
+	{
+	  [self setScanLocation: location];
+	  return result;
+	}
+      if (c == '\\' && location < length)
+	{
+	  c = [string characterAtIndex: location++];
+	  switch (c)
+	    {
+	      case 'n': c = '\n'; break;
+	      case 't': c = '\t'; break;
+	      case 'r': c = '\r'; break;
+	      case 'u':
+	      case 'U': c = scanDigits(string, &location, 4, 16); break;
+	      case 'x': c = scanDigits(string, &location, 2, 16); break;
+	      default:
+		if (c >= '0' && c <= '7')
+		  {
+		    location--;
+		    c = scanDigits(string, &location, 3, 8);
+		  }
+		break;
+	    }
+	}
+      [result appendString: [NSString stringWithCharacters: &c length: 1]];
+    }
+  [NSException raise: NSInvalidArgumentException
+	      format: @"Unterminated %s quoted literal at %lu",
+    quote == '"' ? "double" : "single", (unsigned long)start];
+  return nil;
+}
+
 - (NSExpression *) parseSimpleExpression
 {
   unsigned      location;
@@ -4952,44 +5022,14 @@ GSKeyPathIfKeyPath(NSExpression *expression)
 	
   if ([self scanString: @"\"" intoString: NULL])
     {
-      NSCharacterSet	*skip = [self charactersToBeSkipped];
-      NSString *str = nil;
-
-      [self setCharactersToBeSkipped: nil];
-      if ([self scanUpToString: @"\"" intoString: &str] == NO)
-	{
-	  [self setCharactersToBeSkipped: skip];
-          [NSException raise: NSInvalidArgumentException 
-                      format: @"Invalid double quoted literal at %u", location];
-	}
-      [self setCharactersToBeSkipped: skip];
-      if (NO == [self scanString: @"\"" intoString: NULL])
-        {
-          [NSException raise: NSInvalidArgumentException 
-            format: @"Unterminated double quoted literal at %u", location];
-        }
-      return [NSExpression expressionForConstantValue: str];
+      return [NSExpression expressionForConstantValue:
+	[self parseQuotedLiteral: '"']];
     }
 	
   if ([self scanString: @"'" intoString: NULL])
     {
-      NSCharacterSet	*skip = [self charactersToBeSkipped];
-      NSString *str = nil;
-
-      [self setCharactersToBeSkipped: nil];
-      if ([self scanUpToString: @"'" intoString: &str] == NO)
-	{
-	  [self setCharactersToBeSkipped: skip];
-          [NSException raise: NSInvalidArgumentException 
-                      format: @"Invalid single quoted literal at %u", location];
-	}
-      [self setCharactersToBeSkipped: skip];
-      if (NO == [self scanString: @"'" intoString: NULL])
-        {
-          [NSException raise: NSInvalidArgumentException 
-            format: @"Unterminated single quoted literal at %u", location];
-        }
-      return [NSExpression expressionForConstantValue: str];
+      return [NSExpression expressionForConstantValue:
+	[self parseQuotedLiteral: '\'']];
     }
 
   if ([self scanString: @"@" intoString: NULL])
