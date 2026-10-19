@@ -318,7 +318,7 @@ GS_NSURLSession_IVARS;
 
 @end
 
-typedef NS_ENUM(NSUInteger, NSURLSessionTaskState)
+typedef NS_ENUM(NSInteger, NSURLSessionTaskState)
 {
   /* The task is currently being serviced by the session */
   NSURLSessionTaskStateRunning = 0,
