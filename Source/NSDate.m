@@ -219,7 +219,7 @@ static __attribute__((always_inline)) BOOL isSmallDate(id obj) {
   // libobjc2 guarantees that the classes are 16-byte (word) aligned.
   #pragma clang diagnostic push
   #pragma clang diagnostic ignored "-Wdeprecated-objc-pointer-introspection"
-  return !!((uintptr_t)obj & SMALL_DATE_MASK);
+  return ((uintptr_t)obj & OBJC_SMALL_OBJECT_MASK) == SMALL_DATE_MASK;
   #pragma clang diagnostic pop
 }
 
