@@ -648,6 +648,12 @@ uint32_t
 GSPrivateHash(uint32_t seed, const void *bytes, int length)
   GS_ATTRIB_PRIVATE;
 
+/* Hash a double by its value, so that numbers and dates that compare
+ * equal hash alike (0 and -0 included).  Defined in NSNumber.m.
+ */
+NSUInteger
+GSPrivateHashDouble(double value) GS_ATTRIB_PRIVATE;
+
 /* Incorporate 'l' bytes of data from the buffer pointed to by 'b' into
  * the hash state information pointed to by p0 and p1.
  * The hash state variables should have been initialised to zero before

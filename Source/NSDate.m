@@ -407,11 +407,7 @@ static BOOL useSmallDate;
 
 - (NSUInteger) hash
 {
-  #if USE_SMALL_DATE
-  return (NSUInteger)self;
-  #else
-  return (NSUInteger)GET_INTERVAL(self);
-  #endif
+  return GSPrivateHashDouble(GET_INTERVAL(self));
 }
 
 - (NSComparisonResult) compare: (NSDate*)otherDate
@@ -1717,7 +1713,7 @@ otherTime(NSDate* other)
 
 - (NSUInteger) hash
 {
-  return (NSUInteger)[self timeIntervalSinceReferenceDate];
+  return GSPrivateHashDouble([self timeIntervalSinceReferenceDate]);
 }
 
 - (instancetype) initWithCoder: (NSCoder*)coder
