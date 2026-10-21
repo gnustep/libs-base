@@ -139,6 +139,11 @@ static const int UUIDByteCount = 16;
 
 static NSString *uuidKey = @"uuid";
 
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
 - (void) encodeWithCoder: (NSCoder *)aCoder
 {
   if ([aCoder allowsKeyedCoding])
