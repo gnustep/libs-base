@@ -75,6 +75,7 @@
   _NSKVOKeypathObserver	*_keypathObserver;
   _NSKVOKeyObserver     *_restOfKeypathObserver;
   _NSKVOForwardingRelay *_restOfKeypathRelay;
+  id                     _restOfKeypathValue;
   NSArray               *_dependentObservers;
   id                     _object;
   NSString              *_key;
@@ -93,6 +94,8 @@
 @property (nonatomic, retain) _NSKVOKeypathObserver	*keypathObserver;
 @property (nonatomic, retain) _NSKVOKeyObserver     	*restOfKeypathObserver;
 @property (nonatomic, retain) _NSKVOForwardingRelay 	*restOfKeypathRelay;
+/* The value the rest of the key path is observed on, kept while it is. */
+@property (nonatomic, retain) id                     	restOfKeypathValue;
 @property (nonatomic, retain) NSArray               	*dependentObservers;
 @property (nonatomic, assign) id                     	object;
 @property (nonatomic, copy) NSString                	*key;

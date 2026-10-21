@@ -71,6 +71,7 @@ _NSKVCSplitKeypath(NSString *keyPath, NSString **pRemainder)
 @synthesize keypathObserver = _keypathObserver;
 @synthesize restOfKeypathObserver = _restOfKeypathObserver;
 @synthesize restOfKeypathRelay = _restOfKeypathRelay;
+@synthesize restOfKeypathValue = _restOfKeypathValue;
 @synthesize dependentObservers = _dependentObservers;
 @synthesize object = _object;
 @synthesize key = _key;
@@ -103,6 +104,7 @@ _NSKVCSplitKeypath(NSString *keyPath, NSString **pRemainder)
   [_dependentObservers release];
   [_restOfKeypathObserver release];
   [_restOfKeypathRelay release];
+  [_restOfKeypathValue release];
   [_affectedObservers release];
   [super dealloc];
 }
@@ -714,6 +716,7 @@ _attachRestOfKeypath(_NSKVOKeyObserver *keyObserver)
       return;
     }
 
+  keyObserver.restOfKeypathValue = value;
   if (_registersObservationsItself(value))
     {
       _NSKVOForwardingRelay *relay;
@@ -747,6 +750,7 @@ _detachRestOfKeypath(_NSKVOKeyObserver *keyObserver)
       _removeKeyObserver(keyObserver.restOfKeypathObserver);
       keyObserver.restOfKeypathObserver = nil;
     }
+  keyObserver.restOfKeypathValue = nil;
 }
 
 // Add all observers with declared dependencies on this one:
