@@ -113,11 +113,9 @@ int main(void)
                              selectorName: @"shout:"
                                 arguments: [NSArray arrayWithObject:
                                   [NSExpression expressionForConstantValue: @"ada"]]];
-  /* OS X writes a space before that comma, and prints a string constant in
-   * quotes where this library prints it bare - the quoting is what every
-   * constant here does, not this expression's doing.
+  /* OS X writes a space before that comma, and a string constant in quotes.
    */
-  PASS_EQUAL([e description], @"FUNCTION($stub, \"shout:\" , ada)",
+  PASS_EQUAL([e description], @"FUNCTION($stub, \"shout:\" , \"ada\")",
     "it prints as OS X prints it");
   e = [NSExpression expressionWithFormat: @"FUNCTION($stub, 'shout:', 'ada')"];
   PASS([e expressionType] == NSFunctionExpressionType,
