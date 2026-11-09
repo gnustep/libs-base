@@ -726,15 +726,34 @@ rebind_ns(xmlNodePtr node, xmlNsPtr from, xmlNsPtr to)
 {
   NSEnumerator *en = [namespaces objectEnumerator];
   NSXMLNode *namespace = nil;
+  xmlNodePtr theNode = internal->node.node;
+  xmlNsPtr old = theNode->nsDef;
 
-  // Remove old namespaces
-  xmlFreeNsList(internal->node.node->nsDef);
-  internal->node.node->nsDef = NULL;
+  theNode->nsDef = NULL;
 
   // Add new ones
   while ((namespace = (NSXMLNode *)[en nextObject]) != nil)
     {
       [self addNamespace: namespace];
+    }
+
+  // Remove old namespaces, once nothing points at them
+  while (old != NULL)
+    {
+      xmlNsPtr next = old->next;
+      xmlNsPtr to;
+
+      old->next = NULL;
+      for (to = theNode->nsDef; to != NULL; to = to->next)
+        {
+          if (xmlStrEqual(to->prefix, old->prefix) && xmlStrEqual(to->href, old->href))
+            {
+              break;
+            }
+        }
+      rebind_ns(theNode, old, to != NULL ? to : replacement_ns(theNode, old));
+      xmlFreeNs(old);
+      old = next;
     }
 }
 
