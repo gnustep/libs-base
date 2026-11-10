@@ -3640,19 +3640,31 @@ IF_NO_ARC(
 	  if (interfaceVersion != nil)
 	    {
 	      /* We're looking for a specific version.  */
-	      path = [[[[path stringByAppendingPathComponent: libraryName]
-			 stringByAppendingPathComponent: @"Versions"]
-			stringByAppendingPathComponent: interfaceVersion]
-		       stringByAppendingPathComponent: @"Resources"];
-	      if ([fm fileExistsAtPath: path  isDirectory: &isDir]  &&  isDir)
-		{
-		  b = [self bundleWithPath: path];
+	      NSString	*versions;
+	      NSString	*major;
+	      NSString	*v;
 
-		  if (b != nil && b->_bundleType == NSBUNDLE_BUNDLE)
+	      versions = [[path stringByAppendingPathComponent: libraryName]
+		stringByAppendingPathComponent: @"Versions"];
+	      /* gnustep-make's default interface version is the major one */
+	      major = [[interfaceVersion componentsSeparatedByString: @"."]
+		objectAtIndex: 0];
+	      v = interfaceVersion;
+	      while (v != nil)
+		{
+		  path = [[versions stringByAppendingPathComponent: v]
+		    stringByAppendingPathComponent: @"Resources"];
+		  if ([fm fileExistsAtPath: path  isDirectory: &isDir]  &&  isDir)
 		    {
-		      b->_bundleType = NSBUNDLE_LIBRARY;
+		      b = [self bundleWithPath: path];
+
+		      if (b != nil && b->_bundleType == NSBUNDLE_BUNDLE)
+			{
+			  b->_bundleType = NSBUNDLE_LIBRARY;
+			}
+		      return b;
 		    }
-		  return b;
+		  v = [v isEqualToString: major] ? nil : major;
 		}
 	    }
 	  else
