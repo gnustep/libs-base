@@ -40,7 +40,7 @@
  *	whether it should block and/or trigger each loop iteration.
  *
  *	The 'data' variable is used to identify the  resource/event that the
- *	watcher is interested in.  Its meaning is system dependent.
+ *	watcher is interested in.  Its meaning depends on the event type.
  *
  *	The 'receiver' is the object which should be told when the event
  *	occurs.  This object is NOT retained so that we can avoid retain
@@ -48,7 +48,7 @@
  *	the watcher before it is destroyed.
  *
  *	The 'type' variable indentifies the type of event watched for.
- *	NSRunLoops [-acceptInputForMode: beforeDate: ] method MUST contain
+ *	NSRunLoops [-acceptInputForMode:beforeDate:] method MUST contain
  *	code to watch for events of each type.
  *
  *	NB.  This class is private to NSRunLoop and must not be subclassed.

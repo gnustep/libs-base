@@ -112,10 +112,20 @@ void * GSPrivateDispatchHandle()
 #pragma GCC diagnostic pop
 #endif
 
+/* Efficient code to find the indices of bits in a bitmask (which must
+ * not be zero), clearing the bits as they are processed.
+ */
+#define	GET_INDEX_AND_CLEAR_BIT(mask) ({\
+  int	index = __builtin_ctzll((unsigned long long)mask); \
+  mask &= (mask - 1); \
+  index; \
+})
+
 NSRunLoopMode const NSDefaultRunLoopMode = @"NSDefaultRunLoopMode";
 NSRunLoopMode const NSRunLoopCommonModes = @"NSRunLoopCommonModes";
 
-static NSDate	*theFuture = nil;
+static NSDate		*theFuture = nil;
+static GSRLEvents	sharedEvents;	// shared between all run loops
 
 
 
@@ -745,6 +755,7 @@ runRestore(GSRLInternal *loop)
       _contextStack = [NSMutableArray new];
       _timedPerformers = [[NSMutableArray alloc] initWithCapacity: 8];
       _internal = (GSRLInternal*)NSZoneCalloc(z, 1, sizeof(GSRLInternal));
+      myvars->events = &sharedEvents;
       myvars->contextMap = NSCreateMapTable(
 	NSNonRetainedObjectMapKeyCallBacks, NSObjectMapValueCallBacks, 0);
       // The first mode (index 0, bitmask 1) must be NSDefaultRunLoopMode
@@ -781,6 +792,7 @@ runRestore(GSRLInternal *loop)
     {
       GSIArray	watchers = context->watchers;
       unsigned	i = GSIArrayCount(watchers);
+      BOOL	found = NO;
 
       while (i-- > 0)
 	{
@@ -791,6 +803,30 @@ runRestore(GSRLInternal *loop)
 	    {
 	      info->_invalidated = YES;
 	      GSIArrayRemoveItemAtIndex(watchers, i);
+	      found = YES;
+	    }
+	}
+      if (found)
+	{
+	  /* Perform any cleanup of file descriptor monitoring by clearing
+	   * the descriptor in any possibly relevant modes.  If a mode still
+	   * needs the descriptor it should set it next time it polls.
+	   */
+	  if (context == myvars->contexts[1])
+	    {
+	      uint64_t	mask = myvars->commonModeMask;
+
+              while (mask)
+                {
+                  int	modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
+
+                  context = myvars->contexts[modeIndex];
+		  [context clearWatcher: data type: type];
+                }
+	    }
+	  else
+	    {
+	      [context clearWatcher: data type: type];
 	    }
 	}
     }
@@ -986,6 +1022,20 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 {
   if (self == [NSRunLoop class])
     {
+      unsigned	index;
+
+      /* The common structure contains lock protected information about
+       * events which have been triggered. Any run loop watching for
+       * an event can handle that event if it is marked as signalled.
+       */
+      GS_MUTEX_INIT(sharedEvents.lock);
+      for (index = 0; index <= ET_TRIGGER; index++)
+	{
+	  GSIMapInitWithZoneAndCapacity(&sharedEvents.signalled[index],
+	    NSDefaultMallocZone(), 100);
+	}
+      sharedEvents.handled = 0;
+
       [self currentRunLoop];
       theFuture = RETAIN([NSDate distantFuture]);
       RELEASE([NSObject leakAt: &theFuture]);
@@ -1219,15 +1269,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   return YES;
 }
 
-/* Efficient code to find the indices of bits in a bitmask (which must
- * not be zero), clearing the bits as they are processed.
- */
-#define	GET_INDEX_AND_CLEAR_BIT(mask) ({\
-  int	index = __builtin_ctzll((unsigned long long)mask); \
-  mask &= (mask - 1); \
-  index; \
-})
-
 - (NSDate*) _limitDateForContext: (GSRunLoopCtxt *)context
 {
   CREATE_AUTORELEASE_POOL(arp);
@@ -1449,21 +1490,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	{
 	  NSDebugMLLog(@"NSRunLoop",
 	    @"no inputs or timers in mode %@", mode);
-#if 0
-	  GSPrivateNotifyASAP(context->mode);
-	  GSPrivateNotifyIdle(context->mode);
-	  /* Pause until the limit date or until we might have
-	   * a method to perform in this thread.
-	   */
-	  [GSRunLoopCtxt awakenedBefore: nil];
-	  [myvars->threadInfo fire];
-	  [self _checkPerformers: context];
-	  GSPrivateNotifyASAP(context->mode);
-	  [_contextStack removeObjectIdenticalTo: context];
-	  runRestore(myvars);
-	  [arp drain];
-	  NS_VOIDRETURN;
-#endif
 	}
       else
 	{
@@ -1507,14 +1533,13 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	{
 	  [_contextStack addObject: context];
 	}
-      if (NO == [context pollUntil: timeout_us within: _contextStack])
+      if (NO == [context pollUntil: timeout_us])
 	{
 	  GSPrivateNotifyIdle(context->mode);
 	}
       [myvars->threadInfo fire];
       [self _checkPerformers: context];
       GSPrivateNotifyASAP(context->mode);
-      [context endPoll];
 
       /* Once a poll has been completed on a context, we can remove that
        * context from the stack even if it is actually polling at an outer
@@ -1533,7 +1558,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   NS_HANDLER
     {
       runRestore(myvars);
-      [context endPoll];
       [_contextStack removeObjectIdenticalTo: context];
       [localException raise];
     }

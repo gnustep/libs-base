@@ -28,17 +28,38 @@
 #import "Foundation/NSMapTable.h"
 #import "Foundation/NSRunLoop.h"
 #import "GNUstepBase/GSMinHeap.h"
+#import "GSPThread.h"
 #import "GSPrivate.h"
 
-/*
- *      Setup for inline operation of arrays.
+#ifdef HAVE_SYS_TYPES_H
+#include <sys/types.h>
+#endif
+#ifdef HAVE_SYS_TIME_H
+#include <sys/time.h>
+#endif
+
+#ifdef HAVE_POLL_F
+#include <poll.h>
+#endif
+
+/* Setup for inline operation of maps (we have maps of events with information)
  */
+#define GSI_MAP_KTYPES       		GSUNION_PTR|GSUNION_NSINT
+#define GSI_MAP_VTYPES       		GSUNION_PTR|GSUNION_NSINT
+#define GSI_MAP_RELEASE_KEY(M, X)       
+#define GSI_MAP_RETAIN_KEY(M, X)        
+#define GSI_MAP_RELEASE_VALUE(M, X)	
+#define GSI_MAP_RETAIN_VALUE(M, X)      
+#define GSI_MAP_HASH(M, X)              ((X).nsu >> 3)
+#define GSI_MAP_EQUAL(M, X, Y)          ((X).ptr == (Y).ptr)
 
-#define GSI_ARRAY_TYPES       GSUNION_OBJ
+#include "GNUstepBase/GSIMap.h"
 
+/* Setup for inline operation of arrays (we have ordered sets of watchers)
+ */
+#define GSI_ARRAY_TYPES       	GSUNION_OBJ|GSUNION_PTR|GSUNION_NSINT
 #define GSI_ARRAY_RELEASE(A, X)	[(X).obj release]
 #define GSI_ARRAY_RETAIN(A, X)	[(X).obj retain]
-
 #include "GNUstepBase/GSIArray.h"
 
 @class NSMapTable;
@@ -47,10 +68,18 @@
 @class GSRunLoopCtxt;
 @class GSRunLoopWatcher;
 
+typedef	struct {
+  gs_mutex_t	lock;				// Protect this struct
+  GSIMapTable_t	signalled[ET_TRIGGER + 1];	// Current signalled events
+  NSUInteger	handled;			// Counter of handled events
+} GSRLEvents;
+
+
 /* This structure defines internal layout of an NSRunLoop instance which is
  * available to all contexts which implement functionality for that loop.
  */
 typedef struct {
+  GSRLEvents		*events;		/* Info common to all loops */
   void                  *sharedContextInfo;
   uint8_t               modeCount;              /* Number of known modes */
   BOOL			isMainThread;		/* Loop is in main thread */
@@ -66,6 +95,7 @@ typedef struct {
   GSRunLoopCtxt         *savedContext;          /* Not retained */
 } GSRLInternal;
 
+
 /* These constants are the indexes (within the contexts field above) at which
  * information for the default run loop mode and the common run loop modes are
  * stored.  These contexts are guaranteed to exist for any running loop.
@@ -77,11 +107,26 @@ typedef struct {
 @interface	GSRunLoopCtxtBase : NSObject
 {
 @public
-  GSRLInternal	*loop;		/** Pointer into owning loop.		*/
-  NSString	*mode;		/** The mode for this context.		*/
-  unsigned	modeIndex;	/** Position of mode within run loop    */
-  GSIArray	watchers;	/** The inputs set for the runloop mode */
-  GSMinHeap	*timerHeap;     /** The timers set for the runloop mode */
+  GSRLInternal		*loop;		/** Pointer into owning loop.	*/
+  NSString		*mode;		/** The mode for this context.	*/
+  unsigned		modeIndex;	/** Index of mode within loop.	*/
+  GSIArray		watchers;	/** The watchers in this mode.	*/
+  GSMinHeap		*timerHeap;     /** The timers in this mode.	*/
+  GSIArray		performers;	/** The actions in this mode.	*/
+  GSIMapTable		portMap;	/** Handle to port in watchers. */
+  GSIMapTable		oldPortMap;	/** Handle to port in watchers. */
+  unsigned		maxPerformers;
+  unsigned		maxWatchers;
+  unsigned		maxTimers;
+#ifdef  HAVE_POLL_F
+  struct pollInfo {
+    struct pollfd 	*pollfds;
+    unsigned		capacity;	/** Size of pollfds array.	*/
+    unsigned		count;		/** Number of used entries.	*/
+    int			*index;		/** Map fd to pollfds index.	*/
+    unsigned		limit;		/** Highest file descriptor.	*/
+  } pi;
+#endif
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
 - (BOOL) runnable;	// Whether the loop can run in this mode
@@ -89,36 +134,11 @@ typedef struct {
 
 @interface	GSRunLoopCtxt : GSRunLoopCtxtBase
 {
-@public
-  GSIArray		performers;	/** The actions to perform regularly. */
-  unsigned		maxPerformers;
-  unsigned		maxWatchers;
-  unsigned		maxTimers;
-@protected
-  GSIArray		_trigger;	// Watchers to trigger unconditionally.
-  int			fairStart;	// For trying to ensure fair handling.
-  BOOL			completed;	// To mark operation as completed.
 }
-/* Check to see of the thread has been awakened, blocking until it
- * does get awakened or until the limit date has been reached.
- * A date in the past (or nil) results in a check followed by an
- * immediate return.
- */
-+ (BOOL) awakenedBefore: (NSDate*)when;
 
-/* Remove any callback for the specified event which is set for an
- * uncompleted poll operation.<br />
- * This is called by nested event loops on contexts in outer loops
- * when they handle an event ... removing the event from the outer
- * loop ensures that it won't get handled twice, once by the inner
- * loop and once by the outer one.
- */
-- (void) endEvent: (void*)data
-              for: (GSRunLoopWatcher*)watcher;
-
-- (void) endPoll;
+- (void) clearWatcher: (void*)data type: (RunLoopEventType)type;
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
-- (BOOL) pollUntil: (int64_t)microseconds within: (NSArray*)contexts;
+- (BOOL) pollUntil: (int64_t)microseconds;
 
 /* Callbacks for a map table whose values are watchers.
  */
