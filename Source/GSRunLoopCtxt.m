@@ -66,13 +66,15 @@ handleSorter(GSIArrayItem v0, GSIArrayItem v1)
 /* Function to be used only when the current thread holds the lock on
  * the event structure.  Signals an event internally.
  */
-static void
-GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra)
+static BOOL
+GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra,
+  BOOL debug)
 {
   GSIMapTable	map = &events->signalled[type];
   GSIMapKey	key;
   GSIMapBucket	bucket;
   GSIMapNode	node;
+  BOOL		added = NO;
 
   key.ptr = handle;
   bucket = GSIMapBucketForKey(map, key);
@@ -84,6 +86,7 @@ GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra)
       GSIMapRightSizeMap(map, map->nodeCount);
       GSIMapAddNodeToBucket(bucket, node);
       map->nodeCount++;
+      added = YES;
     }
 
   if (ET_RPORT == type)
@@ -101,7 +104,7 @@ GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra)
 	  a = NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
 	  GSIArrayInitWithZoneAndCapacity(a, NSDefaultMallocZone(), 8);
 	  node->value.ptr = a;
-	  GSIArrayAddItem(a, item);
+	  GSIArrayAddItemNoRetain(a, item);
 	}
       else
 	{
@@ -112,7 +115,11 @@ GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra)
 	  index = GSIArrayInsertionPosition(a, item, handleSorter);
 	  if (0 == index || GSIArrayItemAtIndex(a, index - 1).ptr != item.ptr)
 	    {
-	      GSIArrayInsertItem(a, item, index);
+	      GSIArrayInsertItemNoRetain(a, item, index);
+	    }
+	  else
+	    {
+	      added = NO;
 	    }
 	}
     }
@@ -120,6 +127,13 @@ GSRLSignal(GSRLEvents *events, RunLoopEventType type, void *handle, void *extra)
     {
       node->value.ptr = extra;
     }
+  if (debug)
+    {
+      NSLog(@"signal %@ with %"PRIdPTR"%@",
+	[NSRunLoop nameOfEventType: type], handle,
+	(added ? @"" : @" (repeat)"));
+    }
+  return added;
 }
 
 #ifdef  HAVE_POLL_F
@@ -144,18 +158,16 @@ static void clrPollfd(int fd, int event, struct pollInfo *poll)
   pollfds[index].events &= ~event;
   if (0 == pollfds[index].events)
     {
+      poll->index[fd] = -1;
       poll->count--;
-      if (poll->count > index)
+      /* Move pollfds entries to fill the empty slot and adjust
+       * the corresponding index.
+       */
+      while (index < poll->count)
 	{
-	  /* Move pollfds entries to fill the empty slot and adjust
-	   * the corresponding index.
-	   */
-	  while (index < poll->count)
-	    {
-	      pollfds[index] = pollfds[index + 1];
-	      poll->index[pollfds[index].fd]--;
-	      index++;
-	    }
+	  pollfds[index] = pollfds[index + 1];
+	  poll->index[pollfds[index].fd]--;
+	  index++;
 	}
     }
 }
@@ -266,15 +278,15 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   switch (type)
     {
       case ET_EDESC: 
-	clrPollfd(fd, POLLPRI, &pi);
+	clrPollfd(fd, POLLPRI, &fds);
 	break;
 
       case ET_RDESC: 
-	clrPollfd(fd, POLLIN, &pi);
+	clrPollfd(fd, POLLIN, &fds);
 	break;
 
       case ET_WDESC: 
-	clrPollfd(fd, POLLOUT, &pi);
+	clrPollfd(fd, POLLOUT, &fds);
 	break;
 
       case ET_TRIGGER:
@@ -287,6 +299,10 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 
 - (void) dealloc
 {
+#ifdef  HAVE_POLL_F
+  if (fds.pollfds) NSZoneFree(NSDefaultMallocZone(), fds.pollfds);
+  if (fds.index) NSZoneFree(NSDefaultMallocZone(), fds.index);
+#endif
   GSIArrayEmpty(performers);
   NSZoneFree(performers->zone, (void*)performers);
   GSIMapEmptyMap(portMap);
@@ -299,12 +315,24 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 - (BOOL) firedReady
 {
   GSRLEvents	*events = loop->events;
-  GSIArray	table = watchers;
+  GSRunLoopCtxt	*ctxts[2];
   NSUInteger	contextCount;
+  BOOL		debug = GSDebugSet(@"NSRunLoop");
 
+  ctxts[0] = self;
+  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
+    {
+      ctxts[1] = loop->contexts[1];
+    }
+  else
+    {
+      ctxts[1] = 0;
+    }
   GS_MUTEX_LOCK(events->lock);
   for (contextCount = 0; contextCount < 2; contextCount++)
     {
+      GSRunLoopCtxt	*ctxt;
+      GSIArray		table;
       GSRunLoopWatcher	*watcher;
       GSIMapTable	map;
       GSIMapKey		key;
@@ -313,19 +341,17 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
       NSUInteger	count;
       NSUInteger	index;
 
-      if (contextCount > 0)
+      if (nil == (ctxt = ctxts[contextCount]))
 	{
-	  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
-	    {
-	      table = (loop->contexts[1])->watchers;
-	    }
-	  else
-	    {
-	      break;	// This is not one of the common modes.
-	    }
+	  break;
+	}
+      table = ctxt->watchers;
+      count = GSIArrayCount(table);
+      if (debug)
+	{
+	  NSLog(@"Checking %u watchers in %@", (unsigned)count, ctxt->mode);
 	}
 
-      count = GSIArrayCount(table);
       for (index = 0; index < count; index++)
 	{
 	  watcher = GSIArrayItemAtIndex(table, index).obj;
@@ -333,6 +359,10 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 	    {
 	      while (watcher->_invalidated)
 		{
+		  if (debug)
+		    {
+		      NSLog(@"Remove invalidated watchers in %@", ctxt->mode);
+		    }
 		  GSIArrayRemoveItemAtIndex(table, index);
 		  if (index < --count)
 		    {
@@ -357,6 +387,12 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 	    {
 	      void	*signalledValue = node->value.ptr;
 
+	      if (debug)
+		{
+		  NSLog(@"firing %@ with %"PRIdPTR" and %"PRIdPTR" in %@",
+		    [NSRunLoop nameOfEventType: watcher->type],
+		    watcher->data, signalledValue, ctxt->mode);
+		}
 	      if (ET_RPORT == watcher->type)
 		{
 		  GSIArray	a = (GSIArray)node->value.ptr;
@@ -366,7 +402,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 		   * When firing, we take one and remove it.
 		   */
 		  signalledValue = GSIArrayItemAtIndex(a, 0).ptr;
-		  GSIArrayRemoveItemAtIndex(a, 0);
+		  GSIArrayRemoveItemAtIndexNoRelease(a, 0);
 		  if (GSIArrayCount(a) == 0)
 		    {
 		      /* Nothing left to fire for this port.
@@ -388,6 +424,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 					  type: watcher->type
 					 extra: signalledValue
 				       forMode: mode];
+              GSPrivateNotifyASAP(mode);
 	      return YES;
 	    }
 	}
@@ -443,6 +480,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       key.nsi = fd;
       GSIMapAddPairNoRetain(map, key, value);
       GSIMapRemoveKey(old, key);
+      if (debug) NSLog(@"socket %d maps to %@.", fd, port);
       setPollfd(fd, POLLIN, poll);
     }
   if (port_fd_array != port_fd_buffer) free(port_fd_array);
@@ -481,12 +519,12 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
   /* Watch for signals from other threads or libdispatch.
    */
-  setPollfd(threadInfo->inputFd, POLLIN, &pi);
+  setPollfd(threadInfo->inputFd, POLLIN, &fds);
 #if GS_USE_LIBDISPATCH_RUNLOOP
   if (loop->isMainThread && loop->dispatchHandle != NULL
     && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
     {
-      setPollfd((int)(intptr_t)loop->dispatchHandle, POLLIN, &pi);
+      setPollfd((int)(intptr_t)loop->dispatchHandle, POLLIN, &fds);
     }
 #endif
 
@@ -515,9 +553,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       while (i-- > 0)
 	{
 	  GSRunLoopWatcher	*info;
-	  BOOL			trigger;
-	  GSIMapKey		key;
-	  int			fd;
 
 	  info = GSIArrayItemAtIndex(table, i).obj;
 	  if (info->_invalidated)
@@ -526,17 +561,35 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	    }
 	  else
 	    {
+	      BOOL		signalled;
+	      BOOL		trigger;
+	      GSIMapTable	map;
+	      GSIMapKey		key;
+	      int		fd;
+
+	      map = &events->signalled[info->type];
+	      key.ptr = info->data;
+	
+	      /* If this event has already been signalled we can poll
+	       * with no timeout and do not need to signal it again.
+	       */
+	      signalled = (GSIMapNodeForKey(map, key) ? YES : NO);
+	      if (signalled)
+		{
+		  immediate = YES;
+		}
+
+	      fd = (int)key.nsi;
+
 	      switch (info->type)
 		{
 		  case ET_EDESC: 
-		    fd = (int)(intptr_t)info->data;
-		    setPollfd(fd, POLLPRI, &pi);
+		    setPollfd(fd, POLLPRI, &fds);
 		    if (debug) NSLog(@"listening for EDESC %d", fd);
 		    break;
 
 		  case ET_RDESC: 
-		    fd = (int)(intptr_t)info->data;
-		    setPollfd(fd, POLLIN, &pi);
+		    setPollfd(fd, POLLIN, &fds);
 		    /* Remove this descriptor from the old port map in case
 		     * it used to be used for one of the sockets of a port.
 		     */
@@ -545,24 +598,24 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 		    break;
 
 		  case ET_WDESC: 
-		    fd = (int)(intptr_t)info->data;
-		    setPollfd(fd, POLLOUT, &pi);
+		    setPollfd(fd, POLLOUT, &fds);
 		    if (debug) NSLog(@"listening for WDESC %d", fd);
 		    break;
 
 		  case ET_TRIGGER:
+		    trigger = NO;
 		    if ([info runLoopShouldBlock: &trigger] == NO)
 		      {
 			immediate = YES;
 		      }
-		    if (trigger)
+		    if (trigger && NO == signalled)
 		      {
-			GSRLSignal(events, info->type, info->data, NULL);
+			GSRLSignal(events, info->type, info->data, NULL, debug);
 		      }
 		    break;
 
 		  case ET_RPORT: 
-		    addPort(info->receiver, portMap, oldPortMap, &pi, debug);
+		    addPort(info->receiver, portMap, oldPortMap, &fds, debug);
 		    break;
 		}
 	    }
@@ -576,10 +629,12 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   while (oldPortMap->nodeCount > 0)
     {
       GSIMapNode	node = GSIMapFirstNode(oldPortMap);
-      int		fd = (int)node->value.nsi;
+      int		fd = (int)node->key.nsi;
+      void		*p = node->value.ptr;
 
       GSIMapRemoveKey(oldPortMap, node->key);
-      clrPollfd(fd, POLLIN, &pi);
+      clrPollfd(fd, POLLIN, &fds);
+      if (debug) NSLog(@"socket %d cleared to %p.", fd, p);
     }
 
   /*
@@ -592,24 +647,29 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     {
       microseconds = 0;
     }
-  if (GSPrivateNotifyMore(mode))
-    {
-      microseconds = 0;
-    }
-  if (immediate)
+  if (GSPrivateNotifyMore(mode) || immediate)
     {
       microseconds = 0;
     }
 
-#if 0
-{
-  unsigned int i;
-  fprintf(stderr, "poll %"PRId64" %d:", microseconds, pi.count);
-  for (i = 0; i < pi.count; i++)
-    fprintf(stderr, " %d,%x", pi.pollfds[i].fd, pi.pollfds[i].events);
-  fprintf(stderr, "\n");
-}
-#endif
+  if (debug)
+    {
+      NSMutableString	*m = [NSMutableString new];
+      unsigned		i;
+
+      for (i = 0; i < fds.count; i++)
+	{
+	  if (i > 0)
+	    {
+	      [m appendString: @","];
+	    }
+	  [m appendFormat: @"%d:%x",
+	    fds.pollfds[i].fd, (unsigned)fds.pollfds[i].events];
+	}
+      NSLog(@"-pollUntil: listens for %@.", m);
+      RELEASE(m);
+    }
+
   if (microseconds > 0)
     {
       if (microseconds / 1000 >= INT_MAX)
@@ -638,14 +698,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     {
       loop->isWaiting = YES;
     }
-  poll_return = poll(pi.pollfds, pi.count, milliseconds);
+  poll_return = poll(fds.pollfds, fds.count, milliseconds);
   loop->isWaiting = NO;
 #if 0
 {
   unsigned int i;
-  fprintf(stderr, "ret %d %d:", poll_return, pi.count);
-  for (i = 0; i < pi.count; i++)
-    fprintf(stderr, " %d,%x", pi.pollfds[i].fd, pi.pollfds[i].revents);
+  fprintf(stderr, "ret %d %d:", poll_return, fds.count);
+  for (i = 0; i < fds.count; i++)
+    fprintf(stderr, " %d,%x", fds.pollfds[i].fd, fds.pollfds[i].revents);
   fprintf(stderr, "\n");
 }
 #endif
@@ -683,11 +743,11 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   if (poll_return > 0)
     {
       GS_MUTEX_LOCK(events->lock);
-      for (i = 0; i < pi.count; i++)
+      for (i = 0; i < fds.count; i++)
 	{
-	  short	want = pi.pollfds[i].events;
-	  short	found = pi.pollfds[i].revents;
-	  int	fd = pi.pollfds[i].fd;
+	  short	want = fds.pollfds[i].events;
+	  short	found = fds.pollfds[i].revents;
+	  int	fd = fds.pollfds[i].fd;
 	  void	*handle = (void*)(intptr_t)fd;
 
 	  if (found != 0)
@@ -701,12 +761,12 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	      if ((want & POLLPRI)
 	        && (found & (POLLPRI|POLLERR|POLLHUP|POLLNVAL)))
 		{
-		  GSRLSignal(events, ET_EDESC, handle, handle);
+		  GSRLSignal(events, ET_EDESC, handle, handle, debug);
 		}
 	      if ((want & POLLOUT)
 		&& (found & (POLLOUT|POLLERR|POLLHUP|POLLNVAL)))
 		{
-		  GSRLSignal(events, ET_WDESC, handle, handle);
+		  GSRLSignal(events, ET_WDESC, handle, handle, debug);
 		}
 	      if ((want & POLLIN)
 		&& (found & (POLLIN|POLLERR|POLLHUP|POLLNVAL)))
@@ -736,11 +796,12 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 			{
 			  /* A socket descriptor was mapped to be a port event
 			   */
-			  GSRLSignal(events, ET_RPORT, node->value.ptr, handle);
+			  GSRLSignal(events, ET_RPORT, node->value.ptr, handle,
+			    debug);
 			}
 		      else
 			{
-			  GSRLSignal(events, ET_RDESC, handle, handle);
+			  GSRLSignal(events, ET_RDESC, handle, handle, debug);
 			}
 		    }
 		}
@@ -748,7 +809,15 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	}
       GS_MUTEX_UNLOCK(events->lock);
     }
+  /* FOR ASAP notification we notify after the poll, and the -firedReady
+   * method will also notify after each signalled event fires.
+   */
+  GSPrivateNotifyASAP(mode);
   fired = [self firedReady];
+  if (fired)
+    {
+      while ([self firedReady]) ;
+    }
   if (fired)
     {
       if (debug)

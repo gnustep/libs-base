@@ -142,6 +142,7 @@ typedef struct {
 #define NBLK_OPT     FNDELAY
 #endif
 
+#import "Foundation/NSArray.h"
 #import "Foundation/NSException.h"
 #import "Foundation/NSHashTable.h"
 #import "Foundation/NSThread.h"
@@ -153,6 +154,7 @@ typedef struct {
 #import "Foundation/NSConnection.h"
 #import "Foundation/NSInvocation.h"
 #import "Foundation/NSUserDefaults.h"
+#import "Foundation/NSString.h"
 #import "Foundation/NSValue.h"
 
 #import "GSPrivate.h"
@@ -388,35 +390,6 @@ GSSleepUntilIntervalSinceReferenceDate(NSTimeInterval when)
     }
 #endif	/* !HAVE_NANOSLEEP */
 #endif	/* !_WIN32 */
-}
-
-static NSArray *
-commonModes(void)
-{
-  static gs_mutex_t     modesLock = GS_MUTEX_INIT_STATIC;
-  static NSArray	*modes = nil;
-
-  if (modes == nil)
-    {
-      GS_MUTEX_LOCK(modesLock);
-      if (modes == nil)
-	{
-	  Class	c = NSClassFromString(@"NSApplication");
-	  SEL	s = @selector(allRunLoopModes);
-
-	  if (c != 0 && [c respondsToSelector: s])
-	    {
-	      modes = RETAIN([c performSelector: s]);
-	    }
-	  else
-	    {
-	      modes = [[NSArray alloc] initWithObjects:
-		NSDefaultRunLoopMode, NSConnectionReplyMode, nil];
-	    }
-	}
-      GS_MUTEX_UNLOCK(modesLock);
-    }
-  return modes;
 }
 
 /*
@@ -1996,9 +1969,14 @@ lockInfoErr(NSString *str)
   GS_FOR_IN(GSPerformHolder*, h, performers)
     {
       NSArray	*modes = [h modes];
+      BOOL	found = NO;
 
       if ([modes containsObject: mode]
 	|| (common && [modes containsObject: NSRunLoopCommonModes]))
+	{
+	  found = YES;
+	}
+      if (found)
 	{
 	  if (nil == toDo)
 	    {
@@ -2007,6 +1985,8 @@ lockInfoErr(NSString *str)
 	    }
 	  [toDo addObject: h];
 	}
+      NSDebugMLLog(@"NSRunLoop", @"Checked performer %@ was%@ matched.",
+	h, (found ? @"" : @"not "));
     }
   GS_END_FOR(performers)
   if (toDo)
@@ -2033,7 +2013,6 @@ lockInfoErr(NSString *str)
       return YES;
     }
   return NO;
-  
 }
 
 - (id) init
@@ -2317,6 +2296,22 @@ GSRunLoopInfoForThread(NSThread *aThread)
 
 @implementation GSPerformHolder
 
+static NSArray	*cma = nil;
+
++ (NSArray*) commonModes
+{
+  return cma;
+}
+
++ (void) initialize
+{
+  if (self == [GSPerformHolder class])
+    {
+      cma = [[NSArray alloc] initWithObjects: &NSRunLoopCommonModes count: 1];
+    }
+}
+
+
 + (GSPerformHolder*) newForReceiver: (id)r
 			   argument: (id)a
 			   selector: (SEL)s
@@ -2457,7 +2452,7 @@ GSRunLoopInfoForThread(NSThread *aThread)
   [self performSelectorOnMainThread: aSelector
 			 withObject: anObject
 		      waitUntilDone: aFlag
-			      modes: commonModes()];
+			      modes: [GSPerformHolder commonModes]];
 }
 
 - (void) performSelector: (SEL)aSelector
@@ -2542,7 +2537,7 @@ GSRunLoopInfoForThread(NSThread *aThread)
                onThread: aThread
              withObject: anObject
           waitUntilDone: aFlag
-                  modes: commonModes()];
+                  modes: [GSPerformHolder commonModes]];
 }
 
 - (void) performSelectorInBackground: (SEL)aSelector

@@ -629,71 +629,94 @@ runRestore(GSRLInternal *loop)
 
 - (BOOL) _checkPerformers: (GSRunLoopCtxt*)context
 {
-  BOOL	found = NO;
+  BOOL		found = NO;
 
   if (context != nil)
     {
-      GSIArray	performers = context->performers;
-      unsigned	count = GSIArrayCount(performers);
+      GSRunLoopCtxt	*ctxts[2];
+      unsigned		contextIndex = 0;
 
-      if (count > 0)
+      ctxts[0] = context;
+      if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
 	{
-          NSAutoreleasePool	*arp = [NSAutoreleasePool new];
-	  GSRunLoopPerformer	*array[count];
-	  GSRunLoopCtxt		*original;
-	  unsigned		modeIndex;
-	  unsigned		i;
+	  ctxts[1] = myvars->contexts[1];
+	}
+      else
+	{
+	  ctxts[1] = nil;
+	}
+      for (contextIndex = 0; contextIndex < 2; contextIndex++)
+	{
+	  GSIArray	performers;
+	  unsigned	count;
 
-          found = YES;
-
-	  /* We have to remove the performers before firing, so we copy
-	   * the pointers without releasing the objects, and then set
-	   * the performers to be empty.  The copied objects in 'array'
-	   * will be released later.
-	   */
-	  for (i = 0; i < count; i++)
+	  if ((context = ctxts[contextIndex]) == nil)
 	    {
-	      array[i] = GSIArrayItemAtIndex(performers, i).obj;
+	      break;
 	    }
-          performers->count = 0;
+	  performers = context->performers;
+	  count = GSIArrayCount(performers);
 
-	  /* Remove the requests that we are about to fire from all modes.
-	   */
-          original = context;
-	  modeIndex = myvars->modeCount;
-	  while (modeIndex-- > 0)
+	  if (count > 0)
 	    {
-	      context = myvars->contexts[modeIndex];
-	      if (context != original)
+	      NSAutoreleasePool		*arp = [NSAutoreleasePool new];
+	      GSRunLoopPerformer	*array[count];
+	      GSRunLoopCtxt		*original;
+	      unsigned			modeIndex;
+	      unsigned			i;
+
+	      found = YES;
+
+	      /* We have to remove the performers before firing, so we copy
+	       * the pointers without releasing the objects, and then set
+	       * the performers to be empty.  The copied objects in 'array'
+	       * will be released later.
+	       */
+	      for (i = 0; i < count; i++)
 		{
-		  GSIArray	performers = context->performers;
-		  unsigned	tmpCount = GSIArrayCount(performers);
+		  array[i] = GSIArrayItemAtIndex(performers, i).obj;
+		}
+	      performers->count = 0;
 
-		  while (tmpCount--)
+	      /* Remove the requests that we are about to fire from all modes.
+	       */
+	      original = context;
+	      modeIndex = myvars->modeCount;
+	      while (modeIndex-- > 0)
+		{
+		  context = myvars->contexts[modeIndex];
+		  if (context != original)
 		    {
-		      GSRunLoopPerformer	*p;
+		      GSIArray	performers = context->performers;
+		      unsigned	tmpCount = GSIArrayCount(performers);
 
-		      p = GSIArrayItemAtIndex(performers, tmpCount).obj;
-		      for (i = 0; i < count; i++)
+		      while (tmpCount--)
 			{
-			  if (p == array[i])
+			  GSRunLoopPerformer	*p;
+
+			  p = GSIArrayItemAtIndex(performers, tmpCount).obj;
+			  for (i = 0; i < count; i++)
 			    {
-			      GSIArrayRemoveItemAtIndex(performers, tmpCount);
+			      if (p == array[i])
+				{
+				  GSIArrayRemoveItemAtIndex(performers,
+				    tmpCount);
+				}
 			    }
 			}
 		    }
 		}
-	    }
 
-	  /* Finally, fire the requests and release them.
-	   */
-	  for (i = 0; i < count; i++)
-	    {
-	      [array[i] fire];
-	      RELEASE(array[i]);
-	      IF_NO_ARC([arp emptyPool];)
+	      /* Finally, fire the requests and release them.
+	       */
+	      for (i = 0; i < count; i++)
+		{
+		  [array[i] fire];
+		  RELEASE(array[i]);
+		  IF_NO_ARC([arp emptyPool];)
+		}
+	      [arp drain];
 	    }
-          [arp drain];
 	}
     }
   return found;

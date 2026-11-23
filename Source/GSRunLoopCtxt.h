@@ -125,7 +125,7 @@ typedef struct {
     unsigned		count;		/** Number of used entries.	*/
     int			*index;		/** Map fd to pollfds index.	*/
     unsigned		limit;		/** Highest file descriptor.	*/
-  } pi;
+  } fds;
 #endif
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
