@@ -42,6 +42,21 @@
 #include <poll.h>
 #endif
 
+static inline uint64_t
+myHash(uint64_t x)
+{
+/* Use SplitMix64 to get a good distribution of bits from a pointer.
+ * This should be good for objects/handles, but when we are storing
+ * file descriptors we would probably do well with no hashing/mixing.
+ */
+  x ^= (x >> 30);
+  x *= UINT64_C(0xbf58476d1ce4e5b9);
+  x ^= (x >> 27);
+  x *= UINT64_C(0x94d049bb133111eb);
+  x ^= (x >> 31);
+  return x;
+}
+
 /* Setup for inline operation of maps (we have maps of events with information)
  */
 #define GSI_MAP_KTYPES       		GSUNION_PTR|GSUNION_NSINT
@@ -50,7 +65,7 @@
 #define GSI_MAP_RETAIN_KEY(M, X)        
 #define GSI_MAP_RELEASE_VALUE(M, X)	
 #define GSI_MAP_RETAIN_VALUE(M, X)      
-#define GSI_MAP_HASH(M, X)              ((X).nsu >> 3)
+#define GSI_MAP_HASH(M, X)              myHash((X).nsu)
 #define GSI_MAP_EQUAL(M, X, Y)          ((X).ptr == (Y).ptr)
 
 #include "GNUstepBase/GSIMap.h"
@@ -125,7 +140,7 @@ typedef struct {
     unsigned		count;		/** Number of used entries.	*/
     int			*index;		/** Map fd to pollfds index.	*/
     unsigned		limit;		/** Highest file descriptor.	*/
-  } fds;
+  } ss;					/** System Specific information	*/
 #endif
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
@@ -145,6 +160,10 @@ typedef struct {
 - (const NSMapTableValueCallBacks) watcherCallbacks;
 
 @end
+
+BOOL
+GSPrivateEventSignal(GSRLEvents *events, RunLoopEventType type,
+  void *handle, void *extra, BOOL debug) GS_ATTRIB_PRIVATE;
 
 #if GS_USE_LIBDISPATCH_RUNLOOP
 /* Function to drain/run libdispatch queue when an event is signalled for it.

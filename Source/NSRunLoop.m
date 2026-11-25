@@ -860,6 +860,19 @@ runRestore(GSRLInternal *loop)
 
 @implementation NSRunLoop(GNUstepExtensions)
 
++ (BOOL) signalEvent: (void*)data
+	        type: (RunLoopEventType)type 
+		with: (void*)extra
+{
+  BOOL		debug = GSDebugSet(@"NSRunLoop");
+  BOOL		result;
+
+  GS_MUTEX_LOCK(sharedEvents.lock);
+  result = GSPrivateEventSignal(&sharedEvents, type, data, extra, debug);
+  GS_MUTEX_UNLOCK(sharedEvents.lock);
+  return result;
+}
+
 - (void) addCommonMode: (NSString*)mode
 {
   GSRunLoopCtxt	*context;
@@ -910,6 +923,8 @@ runRestore(GSRLInternal *loop)
       [self _addWatcher: info forMode: mode];
       RELEASE(info);		/* Now held in array.	*/
     }
+  NSDebugMLLog(@"NSRunLoop", @"add event %p type %@ watcher %@ in %@",
+    data, [NSRunLoop nameOfEventType: type], watcher, mode);
 }
 
 - (NSArray*) allModes
@@ -990,6 +1005,8 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 	    }
 	}
     }
+  NSDebugMLLog(@"NSRunLoop", @"remove event %p type %@ in %@",
+    data, [NSRunLoop nameOfEventType: type], mode);
 }
 
 - (void) stop

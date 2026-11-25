@@ -890,12 +890,15 @@ static NSArray  *keys = nil;
               NSString  *issuer = [session issuer];
               NSString  *owner = [session owner];
               id        del = [istream delegate];
+	      void	*handle;
 
               if (nil != issuer && nil != owner
                 && [del respondsToSelector: @selector(stream:issuer:owner:)])
                 {
                   [del stream: istream issuer: issuer owner: owner];
                 }
+	      handle = [ostream _loopID];
+	      [NSRunLoop signalEvent: handle type: ET_WDESC with: handle];
             }
         }
     }
@@ -3127,6 +3130,10 @@ setNonBlocking(SOCKET fd)
       myEvent = NSStreamEventHasSpaceAvailable;
     }
   [self _sendEvent: myEvent];
+  if ([_handler readable])
+    {
+      [NSRunLoop signalEvent: _loopID type: ET_RDESC with: _loopID];
+    }
 #endif
 }
 
