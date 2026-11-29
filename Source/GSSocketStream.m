@@ -876,7 +876,7 @@ static NSArray  *keys = nil;
       [self _beginCall];
       done = [session handshake];
       [self _endCall];
-      if (done == YES)
+      if (done)
         {
           handshake = NO;               // Handshake is now complete.
           active = [session active];    // Is the TLS session now active?
@@ -901,6 +901,11 @@ static NSArray  *keys = nil;
 	      [NSRunLoop signalEvent: handle type: ET_WDESC with: handle];
             }
         }
+      else
+	{
+	  NSDebugMLLog(@"NSStream", @"TLS handshake needs %@ readiness",
+	    [session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
+	}
     }
 }
 
@@ -992,6 +997,11 @@ static NSArray  *keys = nil;
 
   [self _beginCall];
   result = [session read: buffer length: len];
+  if (result < 0 && EAGAIN == errno)
+    {
+      NSDebugMLLog(@"NSStream", @"TLS read needs %@ readiness",
+	[session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
+    }
   [self _endCall];
   return result;
 }
@@ -1097,6 +1107,11 @@ static NSArray  *keys = nil;
 
       [self _beginCall];
       written = [session write: buffer + offset length: len - offset];
+      if (written < 0 && EAGAIN == errno)
+	{
+	  NSDebugMLLog(@"NSStream", @"TLS write needs %@ readiness",
+	    [session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
+	}
       [self _endCall];
       if (written > 0)
 	{
