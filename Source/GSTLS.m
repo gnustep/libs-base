@@ -2038,7 +2038,11 @@ retrieve_callback(gnutls_session_t session,
 	{
 	  gnutls_global_set_log_level(6);
 	}
-      ret = gnutls_handshake(session);
+      do
+	{
+          ret = gnutls_handshake(session);
+	}
+      while (GNUTLS_E_INTERRUPTED == ret);
       if (save)
 	{
 	  [d setObject: save forKey: @"GSTLS"];
@@ -2051,7 +2055,11 @@ retrieve_callback(gnutls_session_t session,
     }
   else
     {
-      ret = gnutls_handshake(session);
+      do
+	{
+	  ret = gnutls_handshake(session);
+	}
+      while (GNUTLS_E_INTERRUPTED == ret);
     }
   if (ret < 0)
     {
@@ -2236,12 +2244,17 @@ retrieve_callback(gnutls_session_t session,
     }
   
   need = GSTLSNeedNone;
-  result = gnutls_record_recv(session, buf, len);
+  do
+    {
+      result = gnutls_record_recv(session, buf, len);
+    }
+  while (GNUTLS_E_INTERRUPTED == result);
+
   if (result < 0)
     {
       NSString  *p;
 
-      if (GNUTLS_E_AGAIN == result || GNUTLS_E_INTERRUPTED == result)
+      if (GNUTLS_E_AGAIN == result)
         {
 	  need = gnutls_record_get_direction(session)
 	    ? GSTLSNeedWrite : GSTLSNeedRead;
@@ -2304,10 +2317,15 @@ retrieve_callback(gnutls_session_t session,
 #endif
       return -1;
     }
-  result = gnutls_record_send(session, buf, len);
+  do
+    {
+      result = gnutls_record_send(session, buf, len);
+    }
+  while (GNUTLS_E_INTERRUPTED == result);
+
   if (result < 0)
     {
-      if (GNUTLS_E_AGAIN == result || GNUTLS_E_INTERRUPTED == result)
+      if (GNUTLS_E_AGAIN == result)
         {
 	  need = gnutls_record_get_direction(session)
 	    ? GSTLSNeedWrite : GSTLSNeedRead;
