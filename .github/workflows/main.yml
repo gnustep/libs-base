@@ -329,9 +329,9 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
-          # Temporarily pin to the last known working MSVC toolset.
+          # On arm64, temporarily pin to the last known working MSVC toolset.
           # Remove when the newer MSVC toolset is verified.
-          toolset: 14.51.36231
+          toolset: ${{ matrix.arch == 'arm64' && '14.51.36231' || '' }}
 
       - name: Build dependencies (MSVC)
         if: env.IS_WINDOWS_MSVC == 'true' && github.event.inputs.tools_windows_msvc_branch
