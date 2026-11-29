@@ -228,6 +228,9 @@ jobs:
             os: windows-11-arm
             arch: arm64
             host: aarch64-pc-windows
+	    # Temporarily pin to the last known working MSVC toolset.
+	    # Remove when the newer MSVC toolset is verified.
+	    toolset: 14.51.36231
             library-combo: ng-gnu-gnu
             runtime-version: gnustep-2.2
             configure-opts: --disable-tls
