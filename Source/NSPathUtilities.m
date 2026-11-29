@@ -1459,6 +1459,7 @@ static void ShutdownPathUtilities(void)
   DESTROY(gnustepSystemLibrary);
   DESTROY(gnustepSystemLibraries);
   DESTROY(gnustepSystemServices);
+  DESTROY(gnustepSystemResources);
   DESTROY(gnustepSystemHeaders);
   DESTROY(gnustepSystemDocumentation);
   DESTROY(gnustepSystemDocumentationMan);
@@ -1471,6 +1472,7 @@ static void ShutdownPathUtilities(void)
   DESTROY(gnustepNetworkAdminTools);
   DESTROY(gnustepNetworkLibrary);
   DESTROY(gnustepNetworkLibraries);
+  DESTROY(gnustepNetworkResources);
   DESTROY(gnustepNetworkServices);
   DESTROY(gnustepNetworkHeaders);
   DESTROY(gnustepNetworkDocumentation);
@@ -1484,6 +1486,7 @@ static void ShutdownPathUtilities(void)
   DESTROY(gnustepLocalAdminTools);
   DESTROY(gnustepLocalLibrary);
   DESTROY(gnustepLocalLibraries);
+  DESTROY(gnustepLocalResources);
   DESTROY(gnustepLocalServices);
   DESTROY(gnustepLocalHeaders);
   DESTROY(gnustepLocalDocumentation);
@@ -1499,6 +1502,7 @@ static void ShutdownPathUtilities(void)
   DESTROY(gnustepUserAdminTools);
   DESTROY(gnustepUserLibrary);
   DESTROY(gnustepUserLibraries);
+  DESTROY(gnustepUserResources);
   DESTROY(gnustepUserServices);
   DESTROY(gnustepUserHeaders);
   DESTROY(gnustepUserDocumentation);
