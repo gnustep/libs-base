@@ -16,16 +16,14 @@ remote object messaging support (distributed objects), and event loops.
 portion of the OpenStep standard (the Foundation library).
 
    There is more information available at the GNUstep homepage at
-‘http://www.gnustep.org’.
+‘https://www.gnustep.org’.
 
-1.2 Noteworthy changes in version ‘1.31.1’
+1.2 Noteworthy changes in version ‘1.32.0’
 ==========================================
 
-   • This is a bugfix release correcting a missing KVO method when using
-     the ng runtime and an error in weak reference support when using
-     the gnu runtimeR, along with a few other minor fixes and
-     documentation improvements.
-   • The library version changes from 1.31.0 to 1.31.1
+   • This is a major release with some substantial improvements and a
+     host of minor fixes and tidyups.  See the ReleaseNotes for more
+     details.
 
 1.3 Where can you get it? How can you compile it?
 =================================================
@@ -51,11 +49,11 @@ instructions.
 ================================
 
 Please log bug reports on the GNUstep project page
-<http://savannah.gnu.org/bugs/?group=gnustep> or send bug reports to
+<https://github.com/gnustep/libs-base> or send bug reports to
 <bug-gnustep@gnu.org>.
 
 1.5 Obtaining GNUstep Software
 ==============================
 
-Check out the GNUstep web site.  (<http://www.gnustep.org/>) and the GNU
-web site.  (<http://www.gnu.org/>)
+Check out the GNUstep web site.  (<https://www.gnustep.org/>) and the
+GNU web site.  (<https://www.gnu.org/>)

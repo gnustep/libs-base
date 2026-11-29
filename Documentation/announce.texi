@@ -21,7 +21,7 @@ It provides functionality that aims to implement the non-graphical
 portion of the OpenStep standard (the Foundation library).  
 
 There is more information available at the GNUstep homepage
-at @samp{http://www.gnustep.org}.
+at @samp{https://www.gnustep.org}.
 
 @set ANNOUNCE-ONLY
 @include news.texi
@@ -53,10 +53,10 @@ Read the INSTALL file or the GNUstep-HOWTO for installation instructions.
 @section Where do I send bug reports?
 
 Please log bug reports on the GNUstep project page
-@url{http://savannah.gnu.org/bugs/?group=gnustep} or send bug
-reports to @email{bug-gnustep@@gnu.org}.
+@url{https://github.com/gnustep/libs-base}
+or send bug reports to @email{bug-gnustep@@gnu.org}.
 
 @section Obtaining GNUstep Software
 
-Check out the GNUstep web site. (@url{http://www.gnustep.org/}) and the
-GNU web site. (@url{http://www.gnu.org/})
+Check out the GNUstep web site. (@url{https://www.gnustep.org/}) and the
+GNU web site. (@url{https://www.gnu.org/})
