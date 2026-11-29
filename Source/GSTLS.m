@@ -2026,6 +2026,7 @@ retrieve_callback(gnutls_session_t session,
     }
 
   handshake = YES;
+  need = GSTLSNeedNone;
 
   if (debug)
     {
@@ -2108,6 +2109,8 @@ retrieve_callback(gnutls_session_t session,
         }
       else
         {
+	  need = gnutls_record_get_direction(session)
+	    ? GSTLSNeedWrite : GSTLSNeedRead;
           return NO;    // Non-fatal error needs a retry.
         }
     }
@@ -2193,6 +2196,11 @@ retrieve_callback(gnutls_session_t session,
     }
 }
 
+- (GSTLSIORequired) ioRequired
+{
+  return need;
+}
+
 - (NSString*) issuer
 {
   return issuer;
@@ -2226,18 +2234,18 @@ retrieve_callback(gnutls_session_t session,
     {
       return 0;         // The session was closed down.
     }
+  
+  need = GSTLSNeedNone;
   result = gnutls_record_recv(session, buf, len);
   if (result < 0)
     {
       NSString  *p;
 
-      if (GNUTLS_E_AGAIN == result)
+      if (GNUTLS_E_AGAIN == result || GNUTLS_E_INTERRUPTED == result)
         {
+	  need = gnutls_record_get_direction(session)
+	    ? GSTLSNeedWrite : GSTLSNeedRead;
           errno = EAGAIN;       // Need to retry.
-        }
-      else if (GNUTLS_E_INTERRUPTED == result)
-        {
-          errno = EINTR;        // Need to retry
         }
       else if (gnutls_error_is_fatal(result))
         {
@@ -2285,6 +2293,7 @@ retrieve_callback(gnutls_session_t session,
 {
   int   result;
 
+  need = GSTLSNeedNone;
   if (NO == setup)
     {
       /* The session was closed down.
@@ -2298,13 +2307,11 @@ retrieve_callback(gnutls_session_t session,
   result = gnutls_record_send(session, buf, len);
   if (result < 0)
     {
-      if (GNUTLS_E_AGAIN == result)
+      if (GNUTLS_E_AGAIN == result || GNUTLS_E_INTERRUPTED == result)
         {
+	  need = gnutls_record_get_direction(session)
+	    ? GSTLSNeedWrite : GSTLSNeedRead;
           errno = EAGAIN;       // Need to retry.
-        }
-      else if (GNUTLS_E_INTERRUPTED == result)
-        {
-          errno = EINTR;        // Need to retry
         }
       else if (gnutls_error_is_fatal(result))
         {

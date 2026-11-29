@@ -196,6 +196,12 @@ GS_EXPORT_CLASS
 typedef ssize_t (*GSTLSIOR)(gnutls_transport_ptr_t, void *, size_t);
 typedef ssize_t (*GSTLSIOW)(gnutls_transport_ptr_t, const void *, size_t);
 
+typedef enum {
+  GSTLSNeedNone,	/* No I/O in progress */
+  GSTLSNeedRead,	/* Incomplete read in progress */
+  GSTLSNeedWrite	/* Incomplet write in progress */
+} GSTLSIORequired;
+
 /** This class encapsulates a TLS session to a remote system.<br />
  * Sessions are created with a direction and an options dictionary,
  * defining how they will operate.  The handle, pushFunc and pullFunc
@@ -217,6 +223,7 @@ GS_EXPORT_CLASS
   BOOL                                  handshake;
   BOOL                                  setup;
   BOOL                                  debug;
+  GSTLSIORequired			need;
   NSTimeInterval                        created;
   NSObject                              *handle;	// Not retained
 @public
@@ -273,6 +280,11 @@ GS_EXPORT_CLASS
  * is not to a named host.
  */
 - (NSString*) hostName;
+
+/** Returns information about what I/O is requoired to complete any in-progress
+ * TLS operation.
+ */
+- (GSTLSIORequired) ioRequired;
 
 /** If the session verified a certificate from the remote end, returns the
  * name of the certificate issuer in the form "C=xxxx,O=yyyy,CN=zzzz" as
