@@ -34,7 +34,7 @@
 #import "Foundation/NSFileManager.h"
 #import "Foundation/NSValue.h"
 #import "Foundation/NSThread.h"
-#import "GNUstepBase/GSMime.h"
+#import "GNUstepBase/NSData+GNUstepBase.h"
 
 #import "GSPortPrivate.h"
 
@@ -270,14 +270,11 @@ static NSMapTable *portToNamesMap;
   else
     {
       /*
-       * Make sure name is representable as a filename ... assume base64 encoded
+       * Make sure name is representable as a filename ... assume hex encoded
        * strings are valid on all filesystems.
        */
       data = [name dataUsingEncoding: NSUTF8StringEncoding];
-      data = [GSMimeDocument encodeBase64: data];
-      name = [[NSString alloc] initWithData: data
-				   encoding: NSASCIIStringEncoding];
-      IF_NO_ARC([name autorelease];)
+      name = [data hexadecimalRepresentation];
     }
   [serverLock lock];
   if (!base_path)
