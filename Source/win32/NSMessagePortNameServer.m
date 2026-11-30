@@ -38,7 +38,7 @@
 #include "Foundation/NSThread.h"
 #include "Foundation/NSUserDefaults.h"
 
-#include "GNUstepBase/NSData/GNUstepBase.h"
+#include "GNUstepBase/NSData+GNUstepBase.h"
 
 #include "../GSPrivate.h"
 #include "../GSPortPrivate.h"
