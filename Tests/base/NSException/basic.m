@@ -51,10 +51,17 @@ int main()
       NSString  *s = nil;
       BOOL	ok = YES;
 
+/* As of November 2026 MSVC tollkit for arm64 appears to have a bug which
+ * corrupts the stack traceback, so this is hopeful only.
+ */
+#if defined(_WIN64) && defined(_MSC_VER) && defined(__aarch64__)
+testHopeful = YES;
+#endif
       PASS([addresses count] > 0, "call stack addresses is not empty");
+testHopeful = NO;
       PASS([addresses count] == [a count], "addresses and symbols match");
 
-NSLog(@"Got %@", a);
+//NSLog(@"Got %@", a);
       testHopeful = YES;
       PASS([a count] > 0
 	&& [(s = [a objectAtIndex: 0]) rangeOfString: @"NSException"].length > 0
