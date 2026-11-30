@@ -1,3 +1,9 @@
+2026-11-30 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/NSMessagePortNameServer.m:
+	Store port names in /tmp hex encoded rather than base64 encoded,
+	since base64 encoding could contain '/' which might cause issues.
+
 2026-11-29 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Documentation/ReleaseNotes.gsdoc:
@@ -1510,7 +1516,7 @@
 	* configure: regnerate
 	* Headers/GNUstepBase/config.h.in: regenerate
 	* Source/NSPathUtilities.m: Add support for services directory paths
-	and make NSCoreServicesDFirectory use them.
+	and make NSCoreServicesDirectory use them.
 	These have been present in gnustep-make for a long time, but never
 	had an implementation in gnustep-base. 
 
