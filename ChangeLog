@@ -1,6 +1,7 @@
 2026-11-30 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Source/NSMessagePortNameServer.m:
+	* Source/win32/NSMessagePortNameServer.m:
 	Store port names in /tmp hex encoded rather than base64 encoded,
 	since base64 encoding could contain '/' which might cause issues.
 
