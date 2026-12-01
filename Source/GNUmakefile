@@ -653,8 +653,19 @@ libgnustep-base_HEADER_FILES = $(FOUNDATION_HEADERS)
 # Resources
 RESOURCE_SET_NAME = libbase-resources
 
+# GNUstep conventionally changes library interface versions with the minor
+# version number, so unles the interface version has already been specified
+# we default to that.
+ifeq ($(libgnustep-base_INTERFACE_VERSION),)
+libgnustep-base_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
+
+# The install directory can be specified, but if it hasn't been we assume
+# that the versioning of resources should follow that of the library interface.
 # This is for gnustep-make >= 14-02-2007
-libbase-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(MAJOR_VERSION).$(MINOR_VERSION)/Resources
+ifeq ($(base-resources_INSTALL_DIR),)
+libbase-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(libgnustep-base_INTERFACE_VERSION)/Resources
+endif
 # This is kept temporarily for gnustep-make < 14-02-2007
 libbase-resources_RESOURCE_FILES_INSTALL_DIR = /Library/Libraries/Resources/gnustep-base
 
