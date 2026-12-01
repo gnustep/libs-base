@@ -264,7 +264,6 @@ OutputDebugStringW(L"");
    */
   data = [name dataUsingEncoding: NSUTF8StringEncoding];
   name = [data hexadecimalRepresentation];
-  AUTORELEASE(name);
   return name;
 }
 
