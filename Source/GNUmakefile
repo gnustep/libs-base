@@ -47,9 +47,14 @@ include $(GNUSTEP_MAKEFILES)/common.make
 include ../Version
 include ../config.mak
 
-# Interface version changes with each minor release
+# Interface version changes with each minor release and is normally
+# inferred from the version information if it has not been specified.
+ifeq ($(libgnustep-base_INTERFACE_VERSION),)
 libgnustep-base_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
+ifeq ($(libgnustep-baseadd_INTERFACE_VERSION),)
 libgnustep-baseadd_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
 
 PACKAGE_NAME = gnustep-base
 
