@@ -228,7 +228,7 @@ static SEL	rlSel;
 
   o = [self allocWithZone: NSDefaultMallocZone()];
   o = [o initWithObjects: (id*)0 count: 0];
-  return AUTORELEASE(o);
+  RETURN_AUTORELEASE(o);
 }
 
 /**
@@ -1270,23 +1270,41 @@ compare(id elem1, id elem2, void* context)
   NSUInteger		c = [self count];
   NSMutableString	*s;
 
-  s = [NSMutableString stringWithCapacity: c];
+  s = [[NSMutableString alloc] initWithCapacity: c];
   if (c > 0)
     {
       NSUInteger	l = [separator length];
       NSUInteger	i;
 
-      [s appendString: [[self objectAtIndex: 0] description]];
-      for (i = 1; i < c; i++)
+      NS_DURING
 	{
-	  if (l > 0)
+	  ENTER_POOL
+	  [s appendString: [[self objectAtIndex: 0] description]];
+	  for (i = 1; i < c; i++)
 	    {
-	      [s appendString: separator];
+	      if (l > 0)
+		{
+		  [s appendString: separator];
+		}
+	      [s appendString: [[self objectAtIndex: i] description]];
 	    }
-	  [s appendString: [[self objectAtIndex: i] description]];
+	  LEAVE_POOL
 	}
+      NS_HANDLER
+	{
+	  RELEASE(s);
+	  [localException raise];
+	}
+      NS_ENDHANDLER
     }
-  return GS_IMMUTABLE(s);
+  if ([s makeImmutable] == NO)
+    {
+      NSMutableString	*m = s;
+
+      s = [m copy];
+      RELEASE(m);
+    }
+  RETURN_AUTORELEASE(s);
 }
 
 /**
@@ -1532,27 +1550,36 @@ compare(id elem1, id elem2, void* context)
       NSUInteger	count = [self count];
       volatile id	object = nil;
 
-      results = [NSMutableArray arrayWithCapacity: count];
+      results = [[NSMutableArray alloc] initWithCapacity: count];
+      NS_DURING
+	{
+	  ENTER_POOL
+	  for (i = 0; i < count; i++)
+	    {
+	      id	result;
 
-      for (i = 0; i < count; i++)
-        {
-          id	result;
-
-          object = [self objectAtIndex: i];
-          result = [object valueForKey: key];
-          if (result == nil)
-            {
-              if (null == nil)
+	      object = [self objectAtIndex: i];
+	      result = [object valueForKey: key];
+	      if (result == nil)
 		{
-		  null = RETAIN([NSNull null]);
+		  if (null == nil)
+		    {
+		      null = RETAIN([NSNull null]);
+		    }
+		  result = null;
 		}
-              result = null;
-            }
 
-          [results addObject: result];
-        }
-
-      result = results;
+	      [results addObject: result];
+	    }
+	  LEAVE_POOL
+	}
+      NS_HANDLER
+	{
+	  RELEASE(results);
+	  [localException raise];
+	}
+      NS_ENDHANDLER
+      RETURN_AUTORELEASE(results);
     }
   return result;
 }

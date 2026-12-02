@@ -98,7 +98,7 @@ static Class NSMutableSet_concrete_class;
  */
 + (id) setWithArray: (NSArray*)objects
 {
-  return AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()]
+  RETURN_AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()]
     initWithArray: objects]);
 }
 

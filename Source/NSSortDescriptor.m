@@ -26,6 +26,7 @@
 #define	EXPOSE_NSSortDescriptor_IVARS	1
 #import "Foundation/NSSortDescriptor.h"
 
+#import "Foundation/NSAutoreleasePool.h"
 #import "Foundation/NSCoder.h"
 #import "Foundation/NSException.h"
 #import "Foundation/NSKeyValueCoding.h"
@@ -450,11 +451,28 @@ GSSortUnstableConcurrent(id* buffer, NSRange range, id descriptorOrComparator,
 
 - (NSArray*) sortedArrayUsingDescriptors: (NSArray*)sortDescriptors
 {
-  NSMutableArray *sortedArray = [GSMutableArray arrayWithArray: self];
+  NSMutableArray *sortedArray = [[GSMutableArray alloc] initWithArray: self];
 
-  [sortedArray sortUsingDescriptors: sortDescriptors];
+  NS_DURING
+    {
+      ENTER_POOL
+      [sortedArray sortUsingDescriptors: sortDescriptors];
+      LEAVE_POOL
+    }
+  NS_HANDLER
+    {
+      RELEASE(sortedArray);
+      [localException raise];
+    }
+  NS_ENDHANDLER
+  if ([sortedArray makeImmutable] == NO)
+    {
+      NSMutableArray	*m = sortedArray;
 
-  return GS_IMMUTABLE(sortedArray);
+      sortedArray = [m copy];
+      RELEASE(m);
+    }
+  RETURN_AUTORELEASE(sortedArray);
 }
 
 @end

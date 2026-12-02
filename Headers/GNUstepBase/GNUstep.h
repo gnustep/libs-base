@@ -71,6 +71,9 @@
 #ifndef	AUTORELEASE
 #define	AUTORELEASE(object)	        (object)
 #endif
+#ifndef	RETURN_AUTORELEASE
+#define	RETURN_AUTORELEASE(object)	return (object)
+#endif
 
 #ifndef	TEST_RETAIN
 #define	TEST_RETAIN(object)	        (object)
@@ -139,6 +142,22 @@
  *	Does nothing when ARC is in use.
  */
 #define	AUTORELEASE(object)	[(id)(object) autorelease]
+#endif
+
+#ifndef	RETURN_AUTORELEASE
+/**
+ *	Returns an object that needs to be autoreleased.  Under MRC this
+ *	puts the object into the autorelease pool; under ARC it skips the
+ *	pool and hands the object directly to the caller.
+ */
+#if	__has_include(<objc/objc-arc.h>)
+#include	<objc/runtime.h>
+#include	<objc/objc-arc.h>
+#define	RETURN_AUTORELEASE(object)	\
+  return objc_autoreleaseReturnValue((id)(object))
+#else
+#define	RETURN_AUTORELEASE(object)	return AUTORELEASE(object)
+#endif
 #endif
 
 #ifndef	TEST_RETAIN
