@@ -1,0 +1,7 @@
+.git
+.vscode
+.DS_Store
+**/obj/
+**/build/
+**/*.o
+**/*.log
