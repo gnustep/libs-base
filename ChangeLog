@@ -1,3 +1,24 @@
+2026-12-02 Artyom Shalkhakov <artyom.shalkhakov@gmail.com>
+
+	* Headers/GNUstepBase/GNUstep.h: Add RETURN_AUTORELEASE(), which
+	returns an object with objc_autoreleaseReturnValue() where the
+	runtime has it, so that an ARC caller takes it back out of the
+	autorelease pool (issue #912).
+	* Source/NSArray.m:
+	* Source/NSDictionary.m:
+	* Source/NSSet.m:
+	* Source/NSSortDescriptor.m:
+	* Source/NSString.m:
+	Use it in +array, +dictionary, +dictionaryWithObject:forKey:,
+	+setWithArray:, +stringWithFormat: and -stringByAppendingString:.
+	-[NSArray valueForKey:], -componentsJoinedByString: and
+	-sortedArrayUsingDescriptors: drain their temporaries in a pool of
+	their own before returning, and release their result when an
+	exception passes through.
+	* Tests/base/NSAutoreleasePool/returnValue.m:
+	* Tests/base/NSAutoreleasePool/returnValueExceptions.m:
+	* Tests/base/NSAutoreleasePool/returnValueLibrary.m: Test them.
+
 2026-11-30 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Source/NSMessagePortNameServer.m:

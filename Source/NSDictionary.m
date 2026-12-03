@@ -433,7 +433,7 @@ static SEL	appSel;
  */
 + (id) dictionary
 {
-  return AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()] init]);
+  RETURN_AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()] init]);
 }
 
 /**
@@ -566,7 +566,7 @@ static SEL	appSel;
  */
 + (id) dictionaryWithObject: (id)object forKey: (id)key
 {
-  return AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()]
+  RETURN_AUTORELEASE([[self allocWithZone: NSDefaultMallocZone()]
     initWithObjects: &object forKeys: &key count: 1]);
 }
 

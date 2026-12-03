@@ -1596,7 +1596,7 @@ register_printf_atsign ()
   obj = [self allocWithZone: NSDefaultMallocZone()];
   obj = [obj initWithFormat: format arguments: ap];
   va_end(ap);
-  return AUTORELEASE(obj);
+  RETURN_AUTORELEASE(obj);
 }
 
 
@@ -2648,7 +2648,7 @@ register_printf_atsign ()
   [aString getCharacters: s + len range: ((NSRange){0, otherLength})];
   tmp = [[NSStringClass allocWithZone: z] initWithCharactersNoCopy: s
     length: len + otherLength freeWhenDone: YES];
-  return AUTORELEASE(tmp);
+  RETURN_AUTORELEASE(tmp);
 }
 
 // Dividing Strings into Substrings
