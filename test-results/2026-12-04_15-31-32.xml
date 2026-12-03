@@ -1,0 +1,29 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="GNUstep libs-base" tests="8" failures="0" errors="0" skipped="0">
+  <testsuite name="base/AdditionalTests" tests="8" failures="0" errors="0" skipped="0">
+    <testcase name="subdata preserves binary content including zero bytes" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="31">
+      <system-out>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:31 ... subdata preserves binary content including zero bytes</system-out>
+    </testcase>
+    <testcase name="subdata with the full range equals original data" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="38">
+      <system-out>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:38 ... subdata with the full range equals original data</system-out>
+    </testcase>
+    <testcase name="subdata with zero length returns empty data" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="45">
+      <system-out>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:45 ... subdata with zero length returns empty data</system-out>
+    </testcase>
+    <testcase name="zero-length range at the end is valid" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="52">
+      <system-out>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:52 ... zero-length range at the end is valid</system-out>
+    </testcase>
+    <testcase name="range exceeding data length raises NSRangeException" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="59">
+      <system-out>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:59 ... range exceeding data length raises NSRangeException</system-out>
+    </testcase>
+    <testcase name="starting position beyond data raises NSRangeException" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="66">
+      <system-out>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:66 ... starting position beyond data raises NSRangeException</system-out>
+    </testcase>
+    <testcase name="source data is successfully modified" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="86">
+      <system-out>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:86 ... source data is successfully modified</system-out>
+    </testcase>
+    <testcase name="subdata remains unchanged after source mutation" classname="base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions" file="base/AdditionalTests/subdata_boundary.m" line="90">
+      <system-out>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:90 ... subdata remains unchanged after source mutation</system-out>
+    </testcase>
+  </testsuite>
+</testsuites>

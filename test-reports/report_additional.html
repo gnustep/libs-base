@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>2026-12-04_15-31-32.xml</title>
+    <style type="text/css">
+        body {
+    background-color: white;
+    padding-bottom: 20em;
+    margin: 0;
+    min-height: 15cm;
+}
+
+h1, h2, h3, h4, h5, h6, h7 {
+    font-family: sans-serif;
+}
+
+h1 {
+    background-color: #007acc;
+    color: white;
+    padding: 3mm;
+    margin-top: 0;
+    margin-bottom: 1mm;
+}
+
+.footer {
+    font-style: italic;
+    font-size: small;
+    text-align: right;
+    padding: 1em;
+}
+
+.testsuite {
+    padding-bottom: 2em;
+    margin-left: 1em;
+}
+
+.proplist {
+    width: 100%;
+    margin-bottom: 2em;
+    border-collapse: collapse;
+    border: 1px solid grey;
+}
+
+.proplist th {
+    background-color: silver;
+    width: 5em;
+    padding: 2px;
+    padding-right: 1em;
+    text-align: left;
+    font-family: monospace;
+}
+
+.proplist td {
+    padding: 2px;
+    word-break: break-all;
+}
+
+.index-table {
+    width: 90%;
+    margin-left: 1em;
+}
+
+.index-table td {
+    vertical-align: top;
+    max-width: 200px;
+    word-wrap: break-word;
+}
+
+.failure-index {
+
+}
+
+.toc {
+    margin-bottom: 2em;
+    font-family: monospace;
+}
+
+.stdio, pre {
+    min-height: 1em;
+    background-color: #1e1e1e;
+    color: silver;
+    padding: 0.5em;
+}
+.tdpre {
+    background-color: #1e1e1e;
+}
+
+.test {
+    margin-left: 0.5cm;
+}
+
+.toc {
+    list-style: none;
+}
+
+.toc li.outcome {
+    list-style: none;
+}
+
+.toc li.outcome::before {
+    content: "\2022";
+    color: black;
+    font-weight: bold;
+    display: inline-block;
+    width: 1.27em;
+    margin-left: -1.27em;
+    font-size: 1.2em;
+}
+
+.toc li.outcome-failed {
+    background-color: lightcoral;
+}
+
+.toc li.outcome-failed::before {
+    color: red;
+}
+
+.toc li.outcome-passed::before {
+    color: green;
+}
+
+.toc li.outcome-skipped::before {
+    color: orange;
+}
+
+.testcases .outcome {
+    border-left: 1em;
+    padding: 2px;
+}
+
+.testcases .outcome-failed {
+    border-left: 1em solid lightcoral;
+}
+
+
+.outcome-passed {
+    border-left: 1em solid lightgreen;
+}
+
+.outcome-skipped {
+    border-left: 1em dotted silver;
+}
+
+.testcases .outcome-passed {
+    border-left: 1em solid lightgreen;
+}
+
+.testcases .outcome-skipped {
+    border-left: 1em solid #FED8B1;
+}
+
+.stats-table {
+}
+
+.stats-table td {
+    min-width: 4em;
+    text-align: right;
+}
+
+.stats-table .failed {
+    background-color: lightcoral;
+}
+
+.stats-table .passed {
+    background-color: lightgreen;
+}
+
+.mx-table {
+    table-layout: fixed;
+    border-spacing: 0;
+    width: available;
+    margin-left: 1em;
+}
+
+.mx-table td {
+    vertical-align: center;
+}
+
+.mx-table td:last-child {
+    width: 0;
+}
+
+.mx-table tr:hover {
+    background-color: yellow;
+}
+
+.mx-ax-name {
+    white-space: nowrap;
+    padding-right: 0.5em;
+    border-left: 1px solid black;
+    border-top: 1px solid black;
+    text-align: right;
+}
+
+.mx-ax-vertical {
+    white-space: nowrap;
+    transform: rotate(180deg);
+    writing-mode: vertical-rl;
+    text-align: right;
+    max-height: 4cm;
+    overflow: clip;
+}
+
+.mx-ax-vertical a {
+    text-decoration: none;
+}
+
+.mx-ax-line {
+    border-left: 1px solid black;
+    width: 0.5em;
+}
+
+.mx-ax-line a {
+    text-decoration: none;
+    width: 1em;
+    height: 1em;
+}
+
+.mx-cls {
+    text-align: left;
+    font-family: monospace;
+    width: 100%;
+    border-top: 2px solid grey;
+    border-bottom: 1px solid silver;
+}
+
+.mx-name {
+    text-align: left;
+    font-weight: normal;
+    font-style: italic;
+    padding-left: 1em;
+    font-family: monospace;
+    border-bottom: 1px solid silver;
+}
+
+.mx-res {
+    display: block;
+    width: 1em;
+    min-height: 1em;
+    text-align: center;
+    padding: 0;
+    margin: 0;
+}
+
+.mx-res-combined {
+    white-space: nowrap;
+    padding-right: 0.2em;
+    text-align: right;
+}
+
+.mx-res-failed {
+    background-color: lightcoral;
+}
+
+.mx-res-passed {
+    background-color: lightgreen;
+}
+
+.mx-res-skipped {
+    background-color: lightyellow;
+}
+
+.mx-even {
+    background-color: lightgray;
+}
+    </style>
+</head>
+<body>
+    
+<h1>
+    Test Report : 2026-12-04_15-31-32.xml
+</h1>
+
+
+<a id="toc"></a>
+<table class="index-table">
+    <tr>
+        <td>
+            <ul class="toc">
+            
+                
+                <li>base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions
+                <ul>
+                    
+                    <li class="outcome outcome-passed"><a href="#101a7a8916e7">subdata preserves binary content including zero bytes</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#632b6c8f5b9e">subdata with the full range equals original data</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#d6463aa0e007">subdata with zero length returns empty data</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#ebac0675b928">zero-length range at the end is valid</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#041924201182">range exceeding data length raises NSRangeException</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#2689cd335650">starting position beyond data raises NSRangeException</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#e883af8e6b6f">source data is successfully modified</a></li>
+                    
+                    <li class="outcome outcome-passed"><a href="#9e94a4371364">subdata remains unchanged after source mutation</a></li>
+                    
+                </ul>
+                </li>
+                
+            
+            </ul>
+        </td>
+        <td class="failure-index">
+            <ul class="toc">
+            
+                
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                
+            
+            </ul>
+        </td>
+    </tr>
+</table>
+
+
+
+    <div class="testsuite">
+        <h2>Test Suite: base/AdditionalTests</h2>
+        <a id="4bf0fb67ce1f"></a>
+        
+        
+        <h3>Results</h3>
+        <table class="proplist">
+            <tr>
+                <th>Duration</th><td>0.0 sec</td>
+            </tr>
+            <tr>
+                <th>Tests</th><td>8</td>
+            </tr>
+            <tr>
+                <th>Failures</th><td>0</td>
+            </tr>
+        </table>
+
+        <div class="testclasses">
+            <h3>Tests</h3>
+            
+            <div class="testclass">
+                <h4>base.AdditionalTests.subdata_boundary.m.Additional tests for subdata boundary conditions</h4>
+                <div class="testcases">
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="101a7a8916e7"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>subdata preserves binary content including zero bytes</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:31 ... subdata preserves binary content including zero bytes</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="632b6c8f5b9e"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>subdata with the full range equals original data</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:38 ... subdata with the full range equals original data</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="d6463aa0e007"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>subdata with zero length returns empty data</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:45 ... subdata with zero length returns empty data</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="ebac0675b928"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>zero-length range at the end is valid</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.352 UTC)   subdata_boundary.m:52 ... zero-length range at the end is valid</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="041924201182"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>range exceeding data length raises NSRangeException</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:59 ... range exceeding data length raises NSRangeException</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="2689cd335650"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>starting position beyond data raises NSRangeException</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:66 ... starting position beyond data raises NSRangeException</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="e883af8e6b6f"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>source data is successfully modified</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:86 ... source data is successfully modified</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                    <div class="test outcome outcome-passed">
+                        <a id="9e94a4371364"></a>
+                        <table class="proplist">
+                            <tr><th>Test case:</th><td><b>subdata remains unchanged after source mutation</b></td></tr>
+                            <tr><th>Outcome:</th><td>Passed</td></tr>
+                            <tr><th>Duration:</th><td>0.0 sec</td></tr>
+                        
+                        
+                        </table>
+
+                        
+                        
+
+                        
+                        
+                        <div class="stdout"><i>Stdout</i><br>
+                            <pre>Passed test:     (2026-12-04 15:17:43.353 UTC)   subdata_boundary.m:90 ... subdata remains unchanged after source mutation</pre>
+                        </div>
+                        
+                        
+                    </div>
+                
+                </div>
+            </div>
+            
+        </div>
+    </div>
+    
+
+
+
+<p class="footer">
+    Generated by junit2html
+</p>
+</body>
+</html>
