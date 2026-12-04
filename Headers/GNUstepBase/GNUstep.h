@@ -267,14 +267,26 @@ void *__object = (void*)(object);\
  *	pool outside the block to be released promptly (since that will
  *	implicitly release the pool created at the start of the block too).
  */
-#define ENTER_POOL      {NSAutoreleasePool *_lARP=[NSAutoreleasePool new];
+#if	__has_include(<objc/objc-arc.h>)
+#include	<objc/objc-arc.h>
+#else
+#if	defined(__cplusplus)
+extern "C" {
+#endif
+GS_EXPORT void	*objc_autoreleasePoolPush(void);
+GS_EXPORT void	objc_autoreleasePoolPop(void *pool);
+#if	defined(__cplusplus)
+}
+#endif
+#endif
+#define ENTER_POOL      {void *_lARP=objc_autoreleasePoolPush();
 #endif
 
 #ifndef LEAVE_POOL
 /**
  *	LEAVE_POOL terminates a block of code started with ENTER_POOL.
  */
-#define LEAVE_POOL      [_lARP drain];}
+#define LEAVE_POOL      objc_autoreleasePoolPop(_lARP);}
 #endif
 
 #ifndef IF_NO_ARC
