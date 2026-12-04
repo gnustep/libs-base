@@ -1,4 +1,4 @@
-# Keysight Assignment Notes
+# Keysight Assignment — Build and Testing Notes
 
 ## Objective
 
@@ -57,8 +57,15 @@ Because the required build environment is Linux and my development machine is ma
 
   ```bash
   docker ps -a --filter name=^/keysight-linux$
+  # Remove only if the existing container is no longer needed.
   docker rm -f keysight-linux
   ```
+
+### 1.3 Chapter Summary
+
+- Docker was selected because it is lighter and faster to set up than a virtual machine.
+- The project directory is mounted at `/workspace` inside the container.
+- The image, container, and mounted workspace were verified before proceeding with the build.
 
 ## 2. Install and Verify Build Tools
 
@@ -92,10 +99,11 @@ export OBJCXX=clang++
 
 ### 2.2 Build and Install libobjc2
 
-#### 2.2.1 Clone source code and install
+#### 2.2.1 Clone, Build, and Install libobjc2
 Clone the `libobjc2` repository and enter it:
 
 ```bash
+cd /workspace
 git clone https://github.com/gnustep/libobjc2.git
 cd libobjc2
 ```
@@ -196,7 +204,7 @@ libobjc2 runtime works!
 For reproducibility, record the repository revision used for the build:
 
 ```bash
-git rev-parse HEAD
+git -C /workspace/libobjc2 rev-parse HEAD
 ```
 
 Recorded revision:
@@ -206,9 +214,9 @@ f37759cb200b99926e8245c763dbc89c2bd18daa
 ```
 
 ### 2.3 Install tools-make
-Since the libobjc2 was built and installed successful, this step is to build, install and configure GNU tools-make
+After successfully building and installing `libobjc2`, the next step is to build, install, and configure GNUstep Make (`tools-make`). It provides reusable build rules and configuration for GNUstep projects.
 
-#### 2.3.1 Clone the repository 
+#### 2.3.1 Clone the Repository
 ```bash
 cd /workspace
 
@@ -218,17 +226,21 @@ cd tools-make
 ```
 
 #### 2.3.2 Configure tools-make
+```bash
 ./configure \
-    --prefix=/usr/local \ # define install location
-    --with-layout=fhs \ # use standard linux file layout
-    --with-library-combo=ng-gnu-gnu \ # use modern GNUstep Runtime and GNUstep class library
-    --with-runtime-abi=gnustep-2.0 \ # Use modern Ojective-C ABI
-    --enable-objc-arc \ # activate automatic pointer counter
+    --prefix=/usr/local \
+    --with-layout=fhs \
+    --with-library-combo=ng-gnu-gnu \
+    --with-runtime-abi=gnustep-2.0 \
+    --enable-objc-arc \
     CC=clang \
     CXX=clang++ \
-    LDFLAGS="-L/usr/local/lib" # link to point to library
+    LDFLAGS="-L/usr/local/lib"
+```
 
-#### 2.3.3 Build, Install and Load GNUstep environment 
+The configuration selects Clang, the modern GNUstep runtime ABI, and the standard Linux filesystem layout. ARC stands for Automatic Reference Counting.
+
+#### 2.3.3 Build, Install and Load GNUstep Environment
 ```bash
 make -j$(nproc)
 make install
@@ -237,15 +249,15 @@ source /usr/local/share/GNUstep/Makefiles/GNUstep.sh
 #### 2.3.4 Verify
 
 
-```Bash
+```bash
 gnustep-config --objc-flags
 ```
-Check if output contains -fobjc-runtime=gnustep-2.0
+Verify that the output contains `-fobjc-runtime=gnustep-2.0`.
 
-Then I need to use tools-make compile a real project to make sure tools-make is installed and configed correctly.
+To verify the installation and configuration, I created a minimal Objective-C project and compiled it using GNUstep Make.
 ```bash
 cd /tmp
-mkdir test-tools-make
+mkdir -p test-tools-make
 cd test-tools-make
 
 cat > main.m <<'EOF'
@@ -287,22 +299,31 @@ GNUstep Make works!
 Runtime class count: 6
 ```
 
-## 3. Compile and Run libs-base unit tests
+The exact class count may vary with the runtime configuration.
+
+### 2.4 Chapter Summary
+
+- `libobjc2` was compiled with Clang and installed under `/usr/local`.
+- The Objective-C runtime was verified with a standalone program.
+- GNUstep `tools-make` was built, installed, and verified with a sample project.
+- It is important that `libs-base`, `tools-make`, and `libobjc2` use the same runtime and installation paths.
+
+## 3. Compile libs-base and Run Existing Unit Tests
 
 ### 3.1 Initialize GNUstep
-Come back to the lib-base folder
+Return to the `libs-base` repository.
 ```bash
 cd /workspace/libs-base
 ```
 
-Initialize GNUstep environment
+Initialize the GNUstep environment:
 ```bash
-source $(gnustep-config --variable=GNUSTEP_MAKEFILES)/GNUstep.sh
+source "$(gnustep-config --variable=GNUSTEP_MAKEFILES)/GNUstep.sh"
 
 ldconfig
 ```
 
-Check if test tools avaliable. gnustep-tests is the test tools from tools-make
+Verify that `gnustep-tests`, the testing utility provided by GNUstep Make, is available:
 ```bash
 which gnustep-tests
 ```
@@ -313,37 +334,87 @@ Expected result:
 /usr/local/bin/gnustep-tests
 ```
 
-### 3.2 Check existing Unit Tests
-All the fundation class tests are located in the \Tests\base folder. According to the GNUstep's Tests/GNUmakefile, run ```make``` to build, then run ```make check```to run the tests.
+### 3.2 Configure and Build libs-base
 
-#### 3.2.1 Run unit test and save the test results
-According to the requirement of this assignment, I also need to save the test result. Then I need to run the cli below to check the results in console and save the results in unit-test.log file.
+After successfully building and verifying `libobjc2` and GNUstep Make, the next step was to configure and compile the `libs-base` project.
+
+The configuration process checks the availability of the required dependencies, compiler compatibility, Objective-C runtime, and supported system features.
+
 ```bash
-mkdir test-logs
+cd /workspace/libs-base
 
+./configure
+
+make -j$(nproc)
+```
+The nproc command returns the number of logical processing units available to the current process. Using make -j$(nproc) enables parallel compilation based on the available CPU resources, reducing the overall build time.
+
+Unlike `libobjc2`, which uses CMake, `libs-base` uses Autoconf and GNUstep Make as its build infrastructure.
+
+The generated shared library can be verified using:
+
+```bash
+find Source/obj -name 'libgnustep-base.so*'
+
+ldd Source/obj/libgnustep-base.so
+```
+
+The `ldd` command is used to inspect the shared-library dependencies and verify that the expected Objective-C runtime is being loaded.
+
+The library can then be installed using:
+
+```bash
+make install
+
+ldconfig
+```
+
+After compilation and installation, the existing unit tests can be executed using:
+
+```bash
+make check
+```
+
+This incremental approach allows build configuration, compilation, library installation, and test execution to be verified independently, making potential issues easier to identify and isolate.
+
+### 3.3 Execute Existing Unit Tests
+
+Foundation tests are primarily organized under `Tests/base/`. The `make check` target invokes the GNUstep testing framework.
+
+#### 3.3.1 Run Unit Tests and Capture Results
+
+The following commands execute the test suite, display the output, and save it to a timestamped text file.
+
+```bash
+mkdir -p test-logs
 set -o pipefail
-
 make check 2>&1 | tee "test-logs/unit-test-$(date +'%Y-%m-%d_%H-%M-%S').txt"
 ```
-mkdir test-logs: create a test-log folder to save the test-log files.
-set -o pipefail: aovid pipe covers the fail before
-2>&1: means combine stderr to stdout
-tee: show and save file
 
-The unit test log result is saved as unit-test<date_time>.txt in folder test-logs. the reason that I used .txt file to save the logs rather than using .log is because .log file is ignored in the gitignore settings. 
+`pipefail` prevents a successful `tee` command from masking a test command failure. `2>&1` combines standard error and standard output, while `tee` displays and saves the output.
 
-### 3.2.2 Inspect the test results.
-In the unit-test<date_time>.txt, it contains a report of 19 Failed tests and 6 Failed files. It saves the log details in /workspace/libs-base/Tests/tests.log.
+The console output is saved in `test-logs/`. The detailed assertion-level log is generated separately at `Tests/tests.log`. To preserve it before another test run overwrites it:
 
-### 3.2.3 Extra: Test result visualization
-To visualize the result, I want to use the log file for the visualizatrion purpose. According to the suggestion of my AI, I decide to use JUnit XML + Test Report Viewer to visualize the test results.
+```bash
+cp Tests/tests.log "test-logs/detailed-$(date +'%Y-%m-%d_%H-%M-%S').txt"
+```
 
-The purpose is to create a tree structure as the test feature of visual studio code. The tester can find which part's which test fails。
+#### 3.3.2 Baseline Results
 
-I created a Python script to convert the tests.log file into a json file to be used by JUnit. The script is saved in the folder TestScripts.
-To convert the log file, use the command below:
+| Outcome | Count |
+| --- | ---: |
+| Passed tests | 14,322 |
+| Failed tests | 19 |
+| Dashed hopes | 49 |
+| Skipped sets | 7 |
+| Failed files | 6 |
+| Failed sets | 1 |
 
-![JUnit test report](NoteResources/JUnit.png)
+The complete suite did not pass. These results establish a baseline for comparison with subsequent runs. The root causes remain unconfirmed; potential areas for investigation include runtime selection, dependency configuration, time-zone data, and platform-specific behavior.
+
+#### 3.3.3 Test Result Visualization
+
+To simplify failure analysis, I introduced a reporting workflow that converts the detailed GNUstep log into JUnit-compatible XML using `scripts/log_to_junit.py`. The structured report provides a more accessible view of individual test results without modifying the existing testing framework.
 
 ```bash
 python3 scripts/log_to_junit.py \
@@ -351,11 +422,15 @@ python3 scripts/log_to_junit.py \
     test-results/$(date +'%Y-%m-%d_%H-%M-%S').xml
 
 ```
-A JUnit xml file be generated in folder test-results. It can be visualized by VS Code junit-report-viewer Extension (github link https://github.com/theluckystrike/junit-report-viewer-vscode). However, this extension is not avaliable at this moment. I used the plan B, A python package ma,ed junit2html to convert the JUnit XML to an HTML file for visualization.
+A JUnit XML file is generated in `test-results/`. It can be visualized by the VS Code JUnit Report Viewer extension (https://github.com/theluckystrike/junit-report-viewer-vscode). Since the extension is not currently available, python tool `junit2html` is used as an alternative to convert the JUnit XML file to HTML. 
 
-Create a new folder named test-reports to save the HTML file as visible test results.
+Create directories for the generated reports:
 
-Run the commands below to install this python tool. What need to be notice that I added extra gitignore settings to avoid venv being added
+```bash
+mkdir -p test-results test-reports
+```
+
+Install the reporting tool in a Python virtual environment inside Linux. Exclude the virtual environment from Git. A macOS virtual environment should not be reused inside the Linux container.
 
 ```bash
 apt-get update
@@ -365,28 +440,32 @@ python3 -m venv .venv
 
 source .venv/bin/activate
 
-pip install junit2html
+python -m pip install junit2html
 ```
-Once the package is installed, run the commands below to convert the Junit xml file to html
+Once the package is installed, convert the JUnit XML report to HTML:
 ```bash
 
-junit2html test-results/<the junit xml file name>.xml \
+junit2html test-results/<timestamp>.xml \
     test-reports/report.html
 
 ```
-The test results report is generated as report.html file. It can be opened by a browser as shown below. The right side with "[F]" are Failed tests. 
+The test result is generated as `report.html` and can be opened in a browser. Entries marked with `[F]` represent failed tests.
+
+![JUnit test report](NoteResources/JUnit.png)
+
+### 3.4 Chapter Summary
+
+- The complete `libs-base` test suite was built and executed.
+- The detailed test log was converted into JUnit XML and HTML reports.
+- The baseline contains failures and incomplete test executions that require further investigation.
+- What I can do better: A useful follow-up is to inspect the failed test names and verify the loaded GNUstep libraries, Objective-C runtime, time-zone data, and build configuration.
 
 
-## 4 Adding new unit tests
+## 4. Add New Unit Tests
 
-I need to add new unit tests using the existing GNUstep testing framework. 
+I selected binary data processing because it is relevant to hardware communication and measurement software. The additional tests focus on `NSData` and its `subdataWithRange:` method, using the existing GNUstep testing framework.
 
-I would like to create a unit test related to binary data processing. For real project, we might need to process the binary data relevant to hardware communication and measurement software.
-I added a new folder in Test folder called AdditionalTests in the folder Test/base/ to storage my tests.
-
-### 4.1 Understand the current unit test structure
-
-The GNUstep libs-base project uses its own testing framework. The existing unit tests are organized under Tests/base/, primarily grouped by the Foundation classes or functionalities they cover.
+### 4.1 Understand the Existing Unit Test Structure
 
 #### 4.1.1 Test Organization
 
@@ -438,7 +517,7 @@ and result collection.
 To execute only the newly added tests:
 
 ```bash
-make -C Tests check testobj=AdditionalTest
+make -C Tests check testobj=AdditionalTests
 ```
 
 This allows individual test groups to be executed during
@@ -461,8 +540,8 @@ test outcomes:
 | Failed file | A test program terminates before completing its execution |
 | Failed set | A test group fails to complete successfully |
 
-### 4.2 Create new unit test
-I create a new file called subdata_boundary.m for my own unit tests
+### 4.2 Design and Implement Additional Unit Tests
+I created a new file called `subdata_boundary.m` for the additional tests.
 The tests cover:
 
 * Binary data integrity, including embedded null bytes. (Test 1)
@@ -475,16 +554,15 @@ The tests cover:
 
 * Data independence when the original mutable buffer is modified. (Test 7)
 
-Then I add the TestInfo empty file
+The folder also contains an empty [TestInfo](Tests/base/AdditionalTests/TestInfo) file. This marker enables automatic test discovery. Without it, the framework reported that no tests were found, even though the command ended with `All OK!`. Adding the marker resolved the discovery issue.
 
-### 4.3 Run the tests
-I only want to run the newly added tests
-run:
+### 4.3 Run the Tests
+To run only the newly added tests:
 ```bash
-make -C Tests check testobj=AdditionalTests 2>&1 | tee "test-logs/unit-test-$(date +'%Y-%m-%d_%H-%M-%S').txt"
+make -s -C Tests check testobj=AdditionalTests 2>&1 | tee "test-logs/unit-test-$(date +'%Y-%m-%d_%H-%M-%S').txt"
 ```
 
-The results shows 8 newly added test passed
+The results show that all eight assertions passed across seven test scenarios.
 ```
 --- Running tests in base/AdditionalTests ---
 
@@ -492,8 +570,8 @@ The results shows 8 newly added test passed
 
 ```
 
-The related output in terminal are saved in foldder test-logs(unit-test-2026-12-04_15-17-42.txt). There are 8 passes because at test 7, there are 2 assertions.
-This is the content of test.log file 
+The terminal output is saved in `test-logs/unit-test-2026-12-04_15-17-42.txt`. There are 8 passed assertions because Test 7 contains two assertions.
+The detailed test log contains:
 ```
 
 Building in base/AdditionalTests
@@ -521,22 +599,33 @@ sys	0m0.013s
 Completed file:  subdata_boundary.m
 ```
 
-### 4.4 Visualize and save the test results
-As I did in the last chapter, I can convert the test.log file into JUnit.xml file for visualization.
-run
+### 4.4 Visualize and Save the Test Results
+As in the previous chapter, the test log can be converted into a JUnit XML file for visualization:
 ```bash
 python3 scripts/log_to_junit.py \
     Tests/tests.log \
     test-results/$(date +'%Y-%m-%d_%H-%M-%S').xml
 ```
-To convert this newly created xml file to HTML file for visualization, run
+To convert the generated XML report into HTML, run:
 ```bash
-junit2html test-results/<the junit xml file name>.xml \
-    test-reports/report_additiona.html
+junit2html test-results/<timestamp>.xml \
+    test-reports/report_additional.html
 ```
-The new HTML is generated in folder test-reports.
+The new HTML file is generated in `test-reports/`.
+
+### 4.5 Chapter Summary
+
+- A new `NSData` boundary test was added under `Tests/base/AdditionalTests/`.
+- The test covers binary data containing null bytes, full and empty ranges, invalid ranges, and independence from a mutable source buffer.
+- All eight assertions passed across seven test scenarios.
+- This chapter provided practical experience with Objective-C message sending, pointers, manual memory management, Foundation data types, and GNUstep test macros.
 
 ## 5. Conclusion
 
-- Push the new unit test.
-- Share the results with Keysight.
+Through this assignment, I established a Linux development environment, built the required GNUstep dependencies from source using Clang, and executed the existing `libs-base` unit tests.
+
+Working with an unfamiliar technology stack required me to understand the relationships between the compiler, Objective-C runtime, build system, and Foundation library. I approached the build incrementally, verifying individual components before proceeding to the next stage. This helped me isolate issues and understand the underlying dependencies.
+
+I extended the existing GNUstep testing framework with seven test scenarios focused on binary data integrity, boundary conditions, exception handling, and independence from mutable source data. All eight assertions passed successfully. I also introduced a reporting workflow based on JUnit XML and HTML to improve readability and traceability.
+
+Overall, the assignment allowed me to apply my existing software engineering experience to an unfamiliar native development environment through systematic troubleshooting, incremental verification, and technical documentation.

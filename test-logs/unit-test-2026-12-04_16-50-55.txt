@@ -1,0 +1,263 @@
+This is gnustep-make 2.9.4. Type 'gmake print-gnustep-make-help' for help.
+Running in gnustep-make version 2 strict mode.
+Making check in Source ...
+Making check in Additions ...
+gmake[2]: Nothing to be done for 'check'.
+Making check in subprojects of library libgnustep-base...
+gmake[2]: Nothing to be done for 'check'.
+gmake[2]: Nothing to be done for 'check'.
+Making check for library libgnustep-base...
+gmake[2]: Nothing to be done for 'internal-library-check'.
+Making check in Tools ...
+Making check in make_strings ...
+gmake[2]: Nothing to be done for 'check'.
+Making check in NSTimeZones ...
+gmake[1]: Nothing to be done for 'check'.
+Making check in Resources ...
+gmake[1]: Nothing to be done for 'check'.
+Making check in Tests ...
+(\
+GNUSTEP_LOCAL_ADDITIONAL_MAKEFILES="/workspace/libs-base/base.make";\
+ADDITIONAL_INCLUDE_DIRS="-I/workspace/libs-base/Headers -I/workspace/libs-base/Source/.";\
+ADDITIONAL_LIB_DIRS="-L/workspace/libs-base/Source/./obj";\
+if [ "linux-gnu" != "windows" -a "linux-gnu" != "mingw32" ]; then \
+	PATH="/workspace/libs-base/Tools/./obj:/workspace/libs-base/.venv/bin:/root/GNUstep/Tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";\
+	ADDITIONAL_LDFLAGS="-Wl,-rpath,/workspace/libs-base/Source/./obj";\
+	LD_LIBRARY_PATH="/workspace/libs-base/Source/./obj:/root/GNUstep/Library/Libraries:/usr/local/lib";\
+	export PATH;\
+	export ADDITIONAL_LDFLAGS;\
+	export LD_LIBRARY_PATH;\
+fi; \
+export GNUSTEP_LOCAL_ADDITIONAL_MAKEFILES;\
+export ADDITIONAL_INCLUDE_DIRS;\
+export ADDITIONAL_LIB_DIRS;\
+if [ "no" = "yes" ]; then \
+  gnustep-tests --debug --timeout 300 'base/';\
+        else \
+  gnustep-tests --timeout 300 'base/';\
+        fi; \
+)
+--- Running tests in base/AdditionalTests ---
+--- Running tests in base/Functions ---
+--- Running tests in base/GSFFIInvocation ---
+--- Running tests in base/GSIMap ---
+--- Running tests in base/GSMime ---
+
+base/GSMime/encoded-word-stack.m:
+Failed file:  encoded-word-stack.m aborted without running all tests!
+--- Running tests in base/GSMinHeap ---
+--- Running tests in base/GSTLS ---
+
+base/GSTLS/basic.m:
+Failed set:        basic.m:9 ... problem in TLS support.
+--- Running tests in base/GSURITemplate ---
+--- Running tests in base/GSXML ---
+
+base/GSXML/basic.m:
+Failed test:     (2026-12-04 16:51:02.511 UTC) basic.m:199 ... plist containing string is valid
+--- Running tests in base/GarbageCollection ---
+--- Running tests in base/KVC ---
+--- Running tests in base/NSAffineTransform ---
+--- Running tests in base/NSArchiver ---
+--- Running tests in base/NSArray ---
+--- Running tests in base/NSAttributedString ---
+--- Running tests in base/NSAutoreleasePool ---
+
+base/NSAutoreleasePool/dispatch.m:
+Skipped set:       dispatch.m 91 ... No libdispatch
+--- Running tests in base/NSBlock ---
+--- Running tests in base/NSBundle ---
+
+base/NSBundle/general.m:
+Skipped set:       general.m 25 ... it looks like GNUstep-base is not yet installed
+
+base/NSBundle/resources.m:
+Skipped set:       resources.m 48 ... it looks like GNUstep-base is not yet installed
+--- Running tests in base/NSByteCountFormatter ---
+--- Running tests in base/NSCache ---
+--- Running tests in base/NSCalendar ---
+--- Running tests in base/NSCalendarDate ---
+
+base/NSCalendarDate/basic.m:
+Failed test:     (2026-12-04 16:51:15.234 GMT) /usr/local/share/GNUstep/Makefiles/TestFramework/ObjectTesting.h:185 ... NSCalendarDate is a known className
+
+base/NSCalendarDate/general.m:
+Failed test:     (2026-12-04 16:51:15.285 GMT) general.m:14 ... +distantFuture is in the future
+
+base/NSCalendarDate/growname.m:
+Failed test:     (2026-12-04 16:51:15.357 GMT)   growname.m:45 ... a locale month name longer than the buffer increment does not overflow
+
+base/NSCalendarDate/test00.m:
+Failed file:  test00.m aborted without running all tests!
+Failed test:     (2026-12-04 16:51:15.412 GMT) test00.m:36 ... +calendarDate works
+
+base/NSCalendarDate/test01.m:
+Failed file:  test01.m aborted without running all tests!
+
+base/NSCalendarDate/test02.m:
+Failed test:     (2026-12-04 16:51:15.501 GMT)   test02.m:77 ... got time zone for dates
+Failed test:     (2026-12-04 16:51:15.501 GMT)   test02.m:86 ... myBirthday has expected time zone
+Failed test:     (2026-12-04 16:51:15.501 GMT)   test02.m:95 ... anotherDay has expected time zone
+Failed test:     (2026-12-04 16:51:15.504 GMT)   test02.m:179 ... %Z format works in description
+Failed test:     (2026-12-04 16:51:15.504 GMT)   test02.m:183 ... %z format works in description
+Failed test:     (2026-12-04 16:51:15.505 GMT)   test02.m:203 ... %H%M format works in description
+
+base/NSCalendarDate/test03.m:
+Failed test:     (2026-12-04 16:51:15.549 GMT) test03.m:54 ... format date for 8640000000
+--- Running tests in base/NSCharacterSet ---
+--- Running tests in base/NSConnection ---
+--- Running tests in base/NSCountedSet ---
+--- Running tests in base/NSData ---
+--- Running tests in base/NSDate ---
+--- Running tests in base/NSDateComponents ---
+--- Running tests in base/NSDateComponentsFormatter ---
+--- Running tests in base/NSDateFormatter ---
+--- Running tests in base/NSDateInterval ---
+--- Running tests in base/NSDateIntervalFormatter ---
+--- Running tests in base/NSDecimalNumber ---
+--- Running tests in base/NSDictionary ---
+--- Running tests in base/NSDistributedLock ---
+--- Running tests in base/NSDistributedNotificationCenter ---
+--- Running tests in base/NSEnergyFormatter ---
+--- Running tests in base/NSError ---
+--- Running tests in base/NSException ---
+--- Running tests in base/NSFastEnumeration ---
+--- Running tests in base/NSFileHandle ---
+--- Running tests in base/NSFileManager ---
+
+base/NSFileManager/general.m:
+Failed test:     (2026-12-04 16:51:41.701 UTC) general.m:206 ... copy modification date equals original
+Failed test:     (2026-12-04 16:51:41.714 UTC) general.m:282 ... NSFileManager isExecutableFileAtPath: works
+--- Running tests in base/NSHTTPCookie ---
+--- Running tests in base/NSHashTable ---
+--- Running tests in base/NSHost ---
+--- Running tests in base/NSIndexPath ---
+--- Running tests in base/NSIndexSet ---
+--- Running tests in base/NSInvocation ---
+--- Running tests in base/NSInvocationOperation ---
+--- Running tests in base/NSJSONSerialization ---
+--- Running tests in base/NSKVOSupport ---
+--- Running tests in base/NSKeyedArchiver ---
+--- Running tests in base/NSLengthFormatter ---
+--- Running tests in base/NSLinguisticTagger ---
+--- Running tests in base/NSLocale ---
+--- Running tests in base/NSLock ---
+--- Running tests in base/NSMapTable ---
+--- Running tests in base/NSMassFormatter ---
+--- Running tests in base/NSMeasurement ---
+--- Running tests in base/NSMeasurementFormatter ---
+--- Running tests in base/NSMessagePort ---
+--- Running tests in base/NSMethodSignature ---
+--- Running tests in base/NSMutableArray ---
+--- Running tests in base/NSMutableAttributedString ---
+--- Running tests in base/NSMutableCharacterSet ---
+--- Running tests in base/NSMutableData ---
+--- Running tests in base/NSMutableDictionary ---
+--- Running tests in base/NSMutableIndexSet ---
+--- Running tests in base/NSMutableSet ---
+--- Running tests in base/NSMutableString ---
+--- Running tests in base/NSNetService ---
+
+base/NSNetService/noDaemon.m:
+Skipped set:       noDaemon.m 54 ... the avahi backend is not in use
+
+base/NSNetService/resolve.m:
+Skipped set:       resolve.m 132 ... NSNetService is not available (no zeroconf support)
+--- Running tests in base/NSNotification ---
+--- Running tests in base/NSNumber ---
+--- Running tests in base/NSNumberFormatter ---
+--- Running tests in base/NSObject ---
+--- Running tests in base/NSOperation ---
+--- Running tests in base/NSOrderedSet ---
+--- Running tests in base/NSPathUtilities ---
+--- Running tests in base/NSPersonNameComponentsFormatter ---
+--- Running tests in base/NSPointerArray ---
+--- Running tests in base/NSPointerFunctions ---
+--- Running tests in base/NSPredicate ---
+--- Running tests in base/NSProcessInfo ---
+--- Running tests in base/NSProgress ---
+--- Running tests in base/NSPropertyList ---
+--- Running tests in base/NSProxy ---
+--- Running tests in base/NSRegularExpression ---
+--- Running tests in base/NSRunLoop ---
+
+base/NSRunLoop/dispatch.m:
+Skipped set:       dispatch.m 121 ... No libdispatch, or no runloop integration hooks in libdispatch
+--- Running tests in base/NSScanner ---
+--- Running tests in base/NSSerializer ---
+--- Running tests in base/NSSet ---
+--- Running tests in base/NSSortDescriptor ---
+--- Running tests in base/NSStream ---
+--- Running tests in base/NSString ---
+
+base/NSString/tilde.m:
+Skipped set:       tilde.m 85 ... home directory of current user is root's home
+--- Running tests in base/NSTask ---
+--- Running tests in base/NSThread ---
+--- Running tests in base/NSTimeZone ---
+
+base/NSTimeZone/basic.m:
+Failed file:  basic.m aborted without running all tests!
+
+base/NSTimeZone/create.m:
+Failed file:  create.m aborted without running all tests!
+
+base/NSTimeZone/localtime.m:
+Failed test:     (2026-12-04 16:53:35.694 GMT) localtime.m:65 ... +timeZoneWithName works
+Failed test:     (2026-12-04 16:53:35.694 GMT) localtime.m:70 ... pre-1996 standard time offset vs UTC found for System Europe/Paris
+Failed test:     (2026-12-04 16:53:35.695 GMT) localtime.m:74 ... pre-1996 DST time offset vs UTC found for System Europe/Paris
+Failed test:     (2026-12-04 16:53:35.695 GMT) localtime.m:79 ... post-1996 standard time offset vs UTC found for System Europe/Paris
+Failed test:     (2026-12-04 16:53:35.695 GMT) localtime.m:83 ... post-1996 DST time offset vs UTC found for System Europe/Paris
+
+base/NSTimeZone/use.m:
+Failed file:  use.m aborted without running all tests!
+--- Running tests in base/NSURL ---
+--- Running tests in base/NSURLConnection ---
+--- Running tests in base/NSURLHandle ---
+--- Running tests in base/NSURLProtocol ---
+--- Running tests in base/NSURLRequest ---
+--- Running tests in base/NSURLSession ---
+--- Running tests in base/NSUUID ---
+--- Running tests in base/NSUbiquitousKeyValueStore ---
+--- Running tests in base/NSUndoManager ---
+--- Running tests in base/NSUserActivity ---
+--- Running tests in base/NSUserDefaults ---
+--- Running tests in base/NSValue ---
+--- Running tests in base/NSValueTransformer ---
+--- Running tests in base/NSXMLDTDNode ---
+--- Running tests in base/NSXMLDocument ---
+--- Running tests in base/NSXMLElement ---
+--- Running tests in base/NSXMLNode ---
+--- Running tests in base/NSXMLParser ---
+--- Running tests in base/OSXCompatible ---
+--- Running tests in base/PropertyLists ---
+--- Running tests in base/Unicode ---
+--- Running tests in base/coding ---
+--- Running tests in base/headers ---
+
+  14330 Passed tests
+     49 Dashed hopes
+     19 Failed tests
+      7 Skipped sets
+      6 Failed files
+      1 Failed set
+
+
+Some testing was abandoned when a test program aborted.  This is
+generally a severe problem and may mean that the package is
+completely unusable.  You need to try to fix this and, if it is
+not due to some problem on your system, please help by submitting
+a patch (or at least a bug report) to the package maintainer.
+
+Some set of tests failed.  This could well mean that a large
+number of individual tests did not pass and that there are
+severe problems in the software.
+Please submit a patch to fix the problem or send a bug report to
+the package maintainer.
+
+One or more tests failed.  None of them should have.
+Please submit a patch to fix the problem or send a bug report to
+the package maintainer.
+Please see /workspace/libs-base/Tests/tests.log for more detail.
+gmake[1]: *** [GNUmakefile:63: check] Error 1
+make: *** [/usr/local/share/GNUstep/Makefiles/Master/serial-subdirectories.make:53: internal-check] Error 2
