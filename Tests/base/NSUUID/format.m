@@ -25,11 +25,11 @@ int main(void)
     for (i = 0; i < 16; i++)
       if (bytes[i] != expected[i])
 	ok = NO;
-    PASS(ok, "initWithUUIDString maps the hex pairs to bytes in order");
+    PASS(ok, "initWithUUIDString maps the hex pairs to bytes in order")
 
     u = [[[NSUUID alloc] initWithUUIDBytes: expected] autorelease];
     PASS_EQUAL([u UUIDString], str,
-      "initWithUUIDBytes formats the bytes back to the same string");
+      "initWithUUIDBytes formats the bytes back to the same string")
   END_SET("NSUUID string and byte layout")
 
   START_SET("NSUUID string parsing")
@@ -39,16 +39,16 @@ int main(void)
     u = [[[NSUUID alloc] initWithUUIDString:
       @"e621e1f8-c36c-495a-93fc-0c247a3e6e5f"] autorelease];
     PASS_EQUAL([u UUIDString], upper,
-      "initWithUUIDString accepts lower case and formats upper case");
+      "initWithUUIDString accepts lower case and formats upper case")
 
     PASS([[NSUUID alloc] initWithUUIDString: @""] == nil,
-      "an empty string is rejected");
+      "an empty string is rejected")
     PASS([[NSUUID alloc] initWithUUIDString:
       @"E621E1F8-C36C-495A-93FC-0C247A3E6E5"] == nil,
-      "a too-short string is rejected");
+      "a too-short string is rejected")
     PASS([[NSUUID alloc] initWithUUIDString:
       @"E621E1F8-C36C-495A-93FC-0C247A3E6E5G"] == nil,
-      "a string with a non-hex digit is rejected");
+      "a string with a non-hex digit is rejected")
   END_SET("NSUUID string parsing")
 
   START_SET("NSUUID generation and format")
@@ -56,11 +56,18 @@ int main(void)
     NSUUID	*b = [NSUUID UUID];
     NSString	*s = [a UUIDString];
 
-    PASS(![a isEqual: b], "two generated UUIDs are distinct");
-    PASS([s length] == 36, "a UUID string is 36 characters long");
+    PASS(![a isEqual: b], "two generated UUIDs are distinct")
+    PASS([s length] == 36, "a UUID string is 36 characters long")
     PASS([s characterAtIndex: 8] == '-' && [s characterAtIndex: 13] == '-'
       && [s characterAtIndex: 18] == '-' && [s characterAtIndex: 23] == '-',
-      "the UUID string is hyphenated as 8-4-4-4-12");
+      "the UUID string is hyphenated as 8-4-4-4-12")
+    PASS([s characterAtIndex: 14] == '4'
+      && strchr("89AB", (char)[s characterAtIndex: 19]) != 0,
+      "the UUID string is version 4")
+    s = [b UUIDString];
+    PASS([s characterAtIndex: 14] == '4'
+      && strchr("89AB", (char)[s characterAtIndex: 19]) != 0,
+      "the seconds UUID string is also version 4")
   END_SET("NSUUID generation and format")
 
   return 0;
