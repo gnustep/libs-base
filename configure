@@ -12021,7 +12021,7 @@ fi
 
 #--------------------------------------------------------------------
 # These used by GSFileHandle.m and distributed objects
-# On some systems we need -lnsl ... so check for that case.
+# On some systems we need -lnsl or -lnetwork ... so check for those cases.
 #--------------------------------------------------------------------
 ac_fn_c_check_header_compile "$LINENO" "ws2tcpip.h" "ac_cv_header_ws2tcpip_h" "$ac_includes_default"
 if test "x$ac_cv_header_ws2tcpip_h" = xyes
@@ -12058,7 +12058,7 @@ return inet_ntop ();
   return 0;
 }
 _ACEOF
-for ac_lib in '' nsl Ws2_32
+for ac_lib in '' nsl Ws2_32 network
 do
   if test -z "$ac_lib"; then
     ac_res="none required"
