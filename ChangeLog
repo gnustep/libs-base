@@ -3,6 +3,12 @@
 	* Headers/Foundation/NSURLSession.h:
 	Correct the state to be signed or compatibility with OSX and all other
 	state methods.  As suggested by Artyom Shalkhakov 
+	* Headers/Foundation/NSValue.h:
+	Update to say that values wrapping objects are equal if the object
+	addresses are the same.
+	* Source/GSConcreteValueTemplate.m: Change equality/hash for objects.
+	* Source/NSXMLElement.m: Don't send -stringValue to string attributes.
+	OSX compat fixes by Artyom Shalkhakov 
 
 2026-12-04 Richard Frith-Macdonald <rfm@gnu.org>
 
