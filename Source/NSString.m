@@ -281,6 +281,86 @@ uni_isnonsp(unichar u)
   return (*nonBaseImp)(nonBase, cMemberSel, u) ? YES : NO;
 }
 
+/* Grapheme clusters that the non-spacing scan gets wrong (regional indicator
+ * flags, emoji modifiers, zero width joiner sequences) all have a surrogate,
+ * a zero width joiner or a variation selector in or next to the scanned
+ * range, so only those need the Unicode grapheme cluster rules.
+ */
+static inline BOOL
+uni_needsGraphemeRules(unichar u)
+{
+  return ((u >= 0xd800 && u <= 0xdfff) || u == 0x200d
+    || (u >= 0xfe00 && u <= 0xfe0f)) ? YES : NO;
+}
+
+NSRange
+GSPrivateComposedCharacterRange(const unichar *chars, NSUInteger length,
+  NSUInteger anIndex, NSRange scanned)
+{
+#if GS_USE_ICU == 1
+  static gs_mutex_t	breakLock = GS_MUTEX_INIT_STATIC;
+  static UBreakIterator	*characterBreak = NULL;
+  NSUInteger		first;
+  NSUInteger		last;
+  NSUInteger		i;
+  BOOL			needed = NO;
+
+  if (length == 0 || length > INT32_MAX)
+    {
+      return scanned;
+    }
+  first = scanned.location > 0 ? scanned.location - 1 : 0;
+  last = NSMaxRange(scanned) < length ? NSMaxRange(scanned) : length - 1;
+  for (i = first; i <= last; i++)
+    {
+      if (uni_needsGraphemeRules(chars[i]))
+	{
+	  needed = YES;
+	  break;
+	}
+    }
+  if (NO == needed)
+    {
+      return scanned;
+    }
+
+  GS_MUTEX_LOCK(breakLock);
+  {
+    UErrorCode	err = U_ZERO_ERROR;
+
+    if (NULL == characterBreak)
+      {
+	characterBreak = ubrk_open(UBRK_CHARACTER, "", NULL, 0, &err);
+	if (U_FAILURE(err))
+	  {
+	    characterBreak = NULL;
+	  }
+      }
+    if (characterBreak != NULL)
+      {
+	ubrk_setText(characterBreak, chars, (int32_t)length, &err);
+	if (U_SUCCESS(err))
+	  {
+	    int32_t	end = ubrk_following(characterBreak, (int32_t)anIndex);
+	    int32_t	start = UBRK_DONE;
+
+	    if (end != UBRK_DONE)
+	      {
+		start = ubrk_preceding(characterBreak, end);
+	      }
+	    if (start != UBRK_DONE && start <= (int32_t)anIndex
+	      && (int32_t)anIndex < end)
+	      {
+		scanned = NSMakeRange(start, end - start);
+	      }
+	  }
+      }
+  }
+  GS_MUTEX_UNLOCK(breakLock);
+#endif
+  return scanned;
+}
+
 /*
  *	Include sequence handling code with instructions to generate search
  *	and compare functions for NSString objects.
@@ -3503,6 +3583,29 @@ register_printf_atsign ()
         break;
     }
 
+#if GS_USE_ICU == 1
+  {
+    NSUInteger	first = start > 0 ? start - 1 : 0;
+    NSUInteger	last = end < length ? end : length - 1;
+    NSUInteger	i;
+
+    for (i = first; i <= last; i++)
+      {
+	if (uni_needsGraphemeRules((*caiImp)(self, caiSel, i)))
+	  {
+	    unichar	*chars;
+	    NSRange	range;
+
+	    chars = NSZoneMalloc(NSDefaultMallocZone(), sizeof(unichar) * length);
+	    [self getCharacters: chars range: NSMakeRange(0, length)];
+	    range = GSPrivateComposedCharacterRange(chars, length, anIndex,
+	      NSMakeRange(start, end-start));
+	    NSZoneFree(NSDefaultMallocZone(), chars);
+	    return range;
+	  }
+      }
+  }
+#endif
   return NSMakeRange(start, end-start);
 }
 
