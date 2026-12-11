@@ -36,10 +36,19 @@ int main()
   unichar		combining[] = { 'e', 0x0301, 'x' };
   NSString		*s;
   NSMutableString	*m;
+  BOOL			preUnicode9;
 
   START_SET("NSString composed character sequences")
 
   s = stringWithUnichars(flags, 8);
+
+  /* ICU before 58 implements the grapheme cluster rules of Unicode 6.3,
+   * which join all regional indicators in a row and neither join emoji
+   * modifiers nor zero width joiner sequences.
+   */
+  preUnicode9 = rangeAt(s, 0, 0, 8);
+  testHopeful = preUnicode9;
+
   PASS(rangeAt(s, 0, 0, 4), "a flag starts a sequence of four units");
   PASS(rangeAt(s, 2, 0, 4),
     "the second regional indicator of a flag is in the flag's sequence");
@@ -59,6 +68,8 @@ int main()
   s = stringWithUnichars(family, 8);
   PASS(rangeAt(s, 0, 0, 8), "a zero width joiner sequence is one sequence");
   PASS(rangeAt(s, 6, 0, 8), "the last emoji of a joiner sequence is in it");
+
+  testHopeful = NO;
 
   s = stringWithUnichars(combining, 3);
   PASS(rangeAt(s, 1, 0, 2), "a combining mark belongs to its base character");
