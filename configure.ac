@@ -1874,6 +1874,7 @@ if test $ac_cv_header_resolv_h = yes; then
   if test "$resolv_ok" = yes; then
     LIBS="$saveLIBS -lresolv";
     AC_CHECK_FUNCS(res_nquery)
+    AC_CHECK_FUNCS(ns_initparse)
   else
     LIBS="$saveLIBS"
   fi
