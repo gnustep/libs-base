@@ -144,7 +144,7 @@
     {
       _dt	val = [aValue TYPE_METHOD];
 #if TYPE_ORDER == 0
-      return [data isEqual: val];
+      return data == val;
 #elif TYPE_ORDER == 1
       if (data.x == val.x && data.y == val.y)
 	return YES;
@@ -186,7 +186,7 @@
 - (NSUInteger) hash
 {
 #if TYPE_ORDER == 0
-  return [data hash];
+  return (NSUInteger)(uintptr_t)data;
 #elif TYPE_ORDER == 1
   union {
     double d;

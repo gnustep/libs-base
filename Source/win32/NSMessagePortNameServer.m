@@ -38,7 +38,7 @@
 #include "Foundation/NSThread.h"
 #include "Foundation/NSUserDefaults.h"
 
-#include "GNUstepBase/GSMime.h"
+#include "GNUstepBase/NSData+GNUstepBase.h"
 
 #include "../GSPrivate.h"
 #include "../GSPortPrivate.h"
@@ -260,14 +260,10 @@ OutputDebugStringW(L"");
 {
   NSData		*data;
 
-  /*
-   * Make sure name is representable in the registry ...
-   * assume base64 encoded strings are valid.
+  /* Make sure name is representable in the registry ... it's case-insensitive
    */
   data = [name dataUsingEncoding: NSUTF8StringEncoding];
-  data = [GSMimeDocument encodeBase64: data];
-  name = [[NSString alloc] initWithData: data encoding: NSASCIIStringEncoding];
-  AUTORELEASE(name);
+  name = [data hexadecimalRepresentation];
   return name;
 }
 

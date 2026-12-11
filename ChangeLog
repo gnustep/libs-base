@@ -1,6 +1,26 @@
+2026-12-09 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Headers/Foundation/NSURLSession.h:
+	Correct the state to be signed or compatibility with OSX and all other
+	state methods.  As suggested by Artyom Shalkhakov 
+	* Headers/Foundation/NSValue.h:
+	Update to say that values wrapping objects are equal if the object
+	addresses are the same.
+	* Source/GSConcreteValueTemplate.m: Change equality/hash for objects.
+	* Source/NSXMLElement.m: Don't send -stringValue to string attributes.
+	OSX compat fixes by Artyom Shalkhakov 
+
+2026-12-04 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/NSUUID.m:
+	* Tests/base/NSUUID/format.m:
+	Fix incorrect versionm information in generated UUID.
+	Reported by github user assimilat
+
 2026-11-30 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Source/NSMessagePortNameServer.m:
+	* Source/win32/NSMessagePortNameServer.m:
 	Store port names in /tmp hex encoded rather than base64 encoded,
 	since base64 encoding could contain '/' which might cause issues.
 

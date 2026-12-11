@@ -2009,6 +2009,16 @@ static NSUInteger	urlAlign;
           tmp = ptr + strlen(ptr) - 1;
           if (tmp > ptr && *tmp == '/')
             {
+#if	defined(_WIN32)
+              /* Keep the slash of a drive root (e.g. "C:/"), since
+               * "C:" alone is a drive-relative path on Windows.
+               */
+              if (myData->isFile == YES && tmp == ptr + 2
+                && isalpha(ptr[0]) && ptr[1] == ':')
+                {
+                  tmp++;
+                }
+#endif
               *tmp = '\0';
             }
 

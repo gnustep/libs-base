@@ -368,8 +368,7 @@ getContentsOfFile(NSString *path, void **buf, off_t *len, NSZone *zone,
       goto failure;
     }
 
-  /*
-   *	Seek to the end of the file.
+  /* Find end of the file.
    */
   c = fseeko(theFile, 0, SEEK_END);
   if (c != 0)
@@ -385,26 +384,24 @@ getContentsOfFile(NSString *path, void **buf, off_t *len, NSZone *zone,
       goto failure;
     }
 
-  /*
-   *	Determine the length of the file (having seeked to the end of the
-   *	file) by calling ftello().
+  /* Determine the length of the file (having seeked to the end).
    */
   fileLength = ftello(theFile);
-  if (fileLength == (off_t)-1)
+  if (fileLength < 0)
     {
+      /* Strictly the error return value is -1 but other negative values
+       * could really only mean that the file length caused overflow
+       * and there's not much point trying to support lengths like that.
+       */
       userInfo = [NSDictionary dictionaryWithObjectsAndKeys:
-        @"ftello failed", NSLocalizedDescriptionKey,
-        path, @"NSFilePath",
-        [NSError _last], NSUnderlyingErrorKey,
-        nil];
+	@"ftello failed", NSLocalizedDescriptionKey,
+	path, @"NSFilePath",
+	[NSError _last], NSUnderlyingErrorKey,
+	nil];
       *error = [NSError errorWithDomain: NSCocoaErrorDomain
-                                   code: NSFileReadUnknownError
-                               userInfo: userInfo];
+				   code: NSFileReadUnknownError
+			       userInfo: userInfo];
       goto failure;
-    }
-  if (fileLength >= 2147483647)
-    {
-      fileLength = 0;
     }
 
   /* Rewind the file pointer to the beginning, preparing to read in
@@ -522,8 +519,7 @@ getContentsOfFile(NSString *path, void **buf, off_t *len, NSZone *zone,
   *len = fileLength;
   return YES;
 
-  /*
-   *	Just in case the failure action needs to be changed.
+  /* Just in case the failure action needs to be changed.
    */
 failure:
   if (tmp)

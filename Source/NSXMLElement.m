@@ -485,7 +485,9 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
 
   while ((key = [en nextObject]) != nil)
     {
-      NSString	*val = [[attributes objectForKey: key] stringValue];
+      id	value = [attributes objectForKey: key];
+      NSString	*val = [value isKindOfClass: [NSString class]]
+	? (NSString*)value : [value stringValue];
       NSXMLNode	*attribute = [NSXMLNode attributeWithName: key
 					      stringValue: val];
       [self addAttribute: attribute];

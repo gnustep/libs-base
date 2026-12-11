@@ -45,12 +45,20 @@ include $(GNUSTEP_MAKEFILES)/common.make
 -include ../config.mak
 
 include ../Version
-libgnustep-base_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
 
 RESOURCE_SET_NAME = base-resources
 
+# GNUstep conventionally changes library interface versions with the minor
+# version number, so unles the interface version has already been specified
+# we default to that.
+ifeq ($(libgnustep-base_INTERFACE_VERSION),)
+libgnustep-base_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
+
+# The install directory can be specified, but if it hasn't been we assume
+# that the versioning of resources should follow that of the library interface.
 ifeq ($(base-resources_INSTALL_DIR),)
-base-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(MAJOR_VERSION).$(MINOR_VERSION)/Resources
+base-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(libgnustep-base_INTERFACE_VERSION)/Resources
 endif
 
 base-resources_LANGUAGES = English German French Italian TraditionalChinese SimplifiedChinese \
