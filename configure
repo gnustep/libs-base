@@ -8653,6 +8653,13 @@ then :
 
 fi
 
+    ac_fn_c_check_func "$LINENO" "ns_initparse" "ac_cv_func_ns_initparse"
+if test "x$ac_cv_func_ns_initparse" = xyes
+then :
+  printf '%s\n' "#define HAVE_NS_INITPARSE 1" >>confdefs.h
+
+fi
+
   else
     LIBS="$saveLIBS"
   fi
