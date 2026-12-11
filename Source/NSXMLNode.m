@@ -95,7 +95,6 @@ cleanup_namespaces(xmlNodePtr node, xmlNsPtr ns)
 	}
  
       cleanup_namespaces(node->children, ns);
-      cleanup_namespaces(node->next, ns);
       if (node->type == XML_ELEMENT_NODE)
         {
           cleanup_namespaces((xmlNodePtr)node->properties, ns);
@@ -105,6 +104,7 @@ cleanup_namespaces(xmlNodePtr node, xmlNsPtr ns)
           xmlFreeNsList(placeholders);
         }
     }
+  cleanup_namespaces(node->next, ns);
 }
 
 /* Move one string of a node to the document the node is joining.
