@@ -129,6 +129,10 @@ currentList(void)
 
       if (tmp != nil)
         {
+          /* The dictionary takes over the rest of the list, so the old
+           * head must not release it when it is deallocated.
+           */
+          list->next = nil;
           [d setObject: tmp forKey: lkey];
 	  RELEASE(tmp);			/* retained in dictionary.	*/
         }
@@ -146,9 +150,11 @@ currentList(void)
 	      NotificationQueueList	*tmp = list->next;
 
 	      list->next = tmp->next;
+	      tmp->next = nil;	/* Don't release the rest of the list. */
 	      RELEASE(tmp);
 	      break;
 	    }
+	  list = list->next;
 	}
     }
 }
