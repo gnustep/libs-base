@@ -1873,11 +1873,13 @@ compare(id elem1, id elem2, void* context)
   BLOCK_SCOPE BOOL      shouldStop = NO;
   id<NSFastEnumeration> enumerator = self;
   NSUInteger            count = 0;
+  NSUInteger            lastIndex = [self count] - 1;
+  BOOL                  isReverse = (opts & NSEnumerationReverse) ? YES : NO;
   BLOCK_SCOPE NSLock    *setLock = nil;
 
   /* If we are enumerating in reverse, use the reverse enumerator for fast
    * enumeration. */
-  if (opts & NSEnumerationReverse)
+  if (isReverse)
     {
       enumerator = [self reverseObjectEnumerator];
     }
@@ -1888,6 +1890,8 @@ compare(id elem1, id elem2, void* context)
   {
     GS_DISPATCH_CREATE_QUEUE_AND_GROUP_FOR_ENUMERATION(enumQueue, opts)
     GS_FOR_IN (id, obj, enumerator)
+      /* The index of the object in the receiver, not the iteration count. */
+      NSUInteger        objIndex = isReverse ? lastIndex - count : count;
 #     if __has_feature(blocks) && (GS_USE_LIBDISPATCH == 1)
       if (enumQueue != NULL)
         {
@@ -1896,21 +1900,21 @@ compare(id elem1, id elem2, void* context)
             {
               return;
             }
-            if (predicate(obj, count, &shouldStop))
+            if (predicate(obj, objIndex, &shouldStop))
             {
               [setLock lock];
-              [set addIndex: count];
+              [set addIndex: objIndex];
               [setLock unlock];
             }
           });
         }
       else // call block directly
 #     endif
-      if (CALL_NON_NULL_BLOCK(predicate, obj, count, &shouldStop))
+      if (CALL_NON_NULL_BLOCK(predicate, obj, objIndex, &shouldStop))
         {
           /* TODO: It would be more efficient to collect an NSRange and only
            * pass it to the index set when CALL_NON_NULL_BLOCK returned NO. */
-          [set addIndex: count];
+          [set addIndex: objIndex];
         }
       if (shouldStop)
         {
@@ -1975,12 +1979,14 @@ compare(id elem1, id elem2, void* context)
   id<NSFastEnumeration> enumerator = self;
   BLOCK_SCOPE BOOL      shouldStop = NO;
   NSUInteger            count = 0;
+  NSUInteger            lastIndex = [self count] - 1;
+  BOOL                  isReverse = (opts & NSEnumerationReverse) ? YES : NO;
   BLOCK_SCOPE NSUInteger index = NSNotFound;
   BLOCK_SCOPE NSLock    *indexLock = nil;
 
   /* If we are enumerating in reverse, use the reverse enumerator for fast
    * enumeration. */
-  if (opts & NSEnumerationReverse)
+  if (isReverse)
     {
       enumerator = [self reverseObjectEnumerator];
     }
@@ -1992,6 +1998,8 @@ compare(id elem1, id elem2, void* context)
   {
     GS_DISPATCH_CREATE_QUEUE_AND_GROUP_FOR_ENUMERATION(enumQueue, opts)
     GS_FOR_IN (id, obj, enumerator)
+      /* The index of the object in the receiver, not the iteration count. */
+      NSUInteger        objIndex = isReverse ? lastIndex - count : count;
 #     if __has_feature(blocks) && (GS_USE_LIBDISPATCH == 1)
       if (enumQueue != NULL)
         {
@@ -2000,13 +2008,13 @@ compare(id elem1, id elem2, void* context)
             {
               return;
             }
-            if (predicate(obj, count, &shouldStop))
+            if (predicate(obj, objIndex, &shouldStop))
             {
               /* FIXME: atomic operation on the shouldStop variable would be
                * nice but we don't expose the GSAtomic* primitives anywhere.
 	       */
               [indexLock lock];
-              index =  count;
+              index = objIndex;
               // Cancel all other predicate evaluations:
               shouldStop = YES;
               [indexLock unlock];
@@ -2015,9 +2023,9 @@ compare(id elem1, id elem2, void* context)
         }
       else // call block directly
 #     endif
-      if (CALL_NON_NULL_BLOCK(predicate, obj, count, &shouldStop))
+      if (CALL_NON_NULL_BLOCK(predicate, obj, objIndex, &shouldStop))
         {
-          index = count;
+          index = objIndex;
           shouldStop = YES;
         }
       if (shouldStop)
