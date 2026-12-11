@@ -56,6 +56,13 @@
 
 NSTimeInterval   GSPrivateTimeNow() GS_ATTRIB_PRIVATE;
 
+/* Returns the grapheme cluster containing anIndex in chars, given the range
+ * found by the non-spacing character scan.
+ */
+NSRange
+GSPrivateComposedCharacterRange(const unichar *chars, NSUInteger length,
+  NSUInteger anIndex, NSRange scanned) GS_ATTRIB_PRIVATE;
+
 #import "GNUstepBase/GSObjCRuntime.h"
 
 #import "Foundation/NSArray.h"
