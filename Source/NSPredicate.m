@@ -873,6 +873,10 @@ argumentsFromFormat(NSString *format, va_list args)
   NSPredicate	*sub;
   unsigned	cnt = 0;
 
+  if ([_subs count] == 0)
+    {
+      return @"TRUEPREDICATE";
+    }
   while ((sub = [e nextObject]) != nil)
     {
       // when to add ()? -> if sub is compound and of type "or"
@@ -935,6 +939,10 @@ argumentsFromFormat(NSString *format, va_list args)
   NSEnumerator	*e = [_subs objectEnumerator];
   NSPredicate	*sub;
 
+  if ([_subs count] == 0)
+    {
+      return @"FALSEPREDICATE";
+    }
   while ((sub = [e nextObject]) != nil)
     {
       if ([fmt length] > 0)
