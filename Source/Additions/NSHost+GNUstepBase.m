@@ -25,6 +25,7 @@
 #import "Foundation/Foundation.h"
 #import "GNUstepBase/NSHost+GNUstepBase.h"
 #import "GNUstepBase/GSBoxWeak.h"
+#import "GNUstepBase/GSOperation.h"
 #import "GSPrivate.h"
 
 @interface GSAsyncHostClient : NSObject
