@@ -1273,6 +1273,7 @@ compare(id elem1, id elem2, void* context)
   s = [NSMutableString stringWithCapacity: c];
   if (c > 0)
     {
+      ENTER_POOL
       NSUInteger	l = [separator length];
       NSUInteger	i;
 
@@ -1285,6 +1286,7 @@ compare(id elem1, id elem2, void* context)
 	    }
 	  [s appendString: [[self objectAtIndex: i] description]];
 	}
+      LEAVE_POOL
     }
   return GS_IMMUTABLE(s);
 }
