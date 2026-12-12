@@ -136,6 +136,7 @@
 #import	<Foundation/NSProxy.h>
 #import	<Foundation/NSRange.h>
 #import	<Foundation/NSRegularExpression.h>
+#import	<Foundation/NSRelativeDateTimeFormatter.h>
 #import	<Foundation/NSRunLoop.h>
 #import	<Foundation/NSScanner.h>
 #import <Foundation/NSScriptClassDescription.h>
@@ -196,8 +197,10 @@
 #  if __has_include(<CoreFoundation/CoreFoundation.h>)
 #    include <CoreFoundation/CoreFoundation.h>
 #  endif
-#  if __has_include(<dispatch/dispatch.h>)
-#    include <dispatch/dispatch.h>
+#  if	GS_USE_LIBDISPATCH
+#    if __has_include(<dispatch/dispatch.h>)
+#      include <dispatch/dispatch.h>
+#    endif
 #  endif
 #endif
 

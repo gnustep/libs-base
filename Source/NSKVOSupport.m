@@ -158,6 +158,7 @@ static NSDictionary *_kvoSettingChange = nil;
     {
       _object = object;
       _observer = observer;
+      objc_initWeak(&_weakObserver, observer);
       _keypath = [keypath copy];
       _options = options;
       _context = context;
@@ -168,6 +169,7 @@ static NSDictionary *_kvoSettingChange = nil;
 
 - (void) dealloc
 {
+  objc_destroyWeak(&_weakObserver);
   [_keypath release];
   [_pendingChange release];
   GS_MUTEX_DESTROY(_changeLock);
@@ -182,6 +184,11 @@ static NSDictionary *_kvoSettingChange = nil;
 - (void) unlockChange
 {
   GS_MUTEX_UNLOCK(_changeLock);
+}
+
+- (id) retainedObserver
+{
+  return objc_loadWeakRetained(&_weakObserver);
 }
 
 - (void) beginDelivery
@@ -255,7 +262,7 @@ static NSDictionary *_kvoSettingChange = nil;
                          change: (NSDictionary *)change
                         context: (void *)context
 {
-  id                   observer = [_keypathObserver observer];
+  id                   observer = [_keypathObserver retainedObserver];
   NSString            *keypath = [_keypathObserver keypath];
   id                   rootObject = [_keypathObserver object];
   NSMutableDictionary *relayed;
@@ -281,6 +288,7 @@ static NSDictionary *_kvoSettingChange = nil;
                           ofObject: rootObject
                             change: relayed
                            context: [_keypathObserver context]];
+  RELEASE(observer);
 }
 
 @end
@@ -309,30 +317,57 @@ static NSDictionary *_kvoSettingChange = nil;
   GS_MUTEX_UNLOCK(_changeLock);
 }
 
-- (void) pushChangeSet: (NSArray *)set
+- (void) pushChangeSet: (NSArray *)set forKey: (NSString *)key
 {
   if (nil == _changeSets)
     {
       _changeSets = [[NSMutableArray alloc] initWithCapacity: 2];
+      _changeKeys = [[NSMutableArray alloc] initWithCapacity: 2];
     }
   /* A key with no observers still needs an entry, so that the didChange pops
    * what this willChange pushed. */
   [_changeSets addObject: (nil == set) ? (NSArray *)[NSArray array] : set];
+  [_changeKeys addObject: (nil == key) ? @"" : key];
 }
 
-/* Borrowed: the stack holds it until -popChangeSet. */
-- (NSArray *) currentChangeSet
+/* The most recent entry for the key.  Changes of different keys may overlap
+ * without being nested (willChange A, willChange B, didChange A), so this is
+ * not necessarily the top of the stack, though it usually is.
+ */
+- (NSUInteger) indexOfChangeSetForKey: (NSString *)key
 {
-  NSUInteger	count = [_changeSets count];
+  NSUInteger	index = [_changeKeys count];
 
-  return (0 == count) ? nil : [_changeSets objectAtIndex: count - 1];
-}
-
-- (void) popChangeSet
-{
-  if ([_changeSets count] > 0)
+  if (nil == key)
     {
-      [_changeSets removeLastObject];
+      key = @"";
+    }
+  while (index-- > 0)
+    {
+      if ([[_changeKeys objectAtIndex: index] isEqualToString: key])
+	{
+	  return index;
+	}
+    }
+  return NSNotFound;
+}
+
+/* Borrowed: the stack holds it until -popChangeSetForKey:. */
+- (NSArray *) changeSetForKey: (NSString *)key
+{
+  NSUInteger	index = [self indexOfChangeSetForKey: key];
+
+  return (NSNotFound == index) ? nil : [_changeSets objectAtIndex: index];
+}
+
+- (void) popChangeSetForKey: (NSString *)key
+{
+  NSUInteger	index = [self indexOfChangeSetForKey: key];
+
+  if (NSNotFound != index)
+    {
+      [_changeSets removeObjectAtIndex: index];
+      [_changeKeys removeObjectAtIndex: index];
     }
 }
 
@@ -361,6 +396,7 @@ static NSDictionary *_kvoSettingChange = nil;
   [_keyObserverMap release];
   [_existingDependentKeys release];
   [_changeSets release];
+  [_changeKeys release];
 
   GS_MUTEX_DESTROY(_lock);
   GS_MUTEX_DESTROY(_changeLock);
@@ -673,6 +709,7 @@ _addNestedObserversAndOptionallyDependents(_NSKVOKeyObserver *keyObserver,
   /* Fast path: a simple (non-keypath) observer with no dependents to
    * reconstruct and no affected observers has no nested work here. */
   if (!dependents && keyObserver.restOfKeypath == nil
+      && keyObserver.dependentObservers == nil
       && keyObserver.affectedObservers == nil)
     {
       return;
@@ -1000,7 +1037,7 @@ static void *s_kvoObservationInfoAssociationKey; // has no value; pointer used
       SEL 			sel;
 
       memcpy(selectorName, sc_prefix, sc_prefixLength);
-      selectorName[sc_prefixLength] = toupper(rawKey[0]);
+      selectorName[sc_prefixLength] = toupper(((const uint8_t*)rawKey)[0]);
       memcpy(&selectorName[sc_prefixLength + 1], &rawKey[1],
              keyLength); // copy keyLength characters to include terminating
                          // NULL from rawKey
@@ -1059,7 +1096,7 @@ static void *s_kvoObservationInfoAssociationKey; // has no value; pointer used
 
 	  strncpy(selectorName, "keyPathsForValuesAffecting", sc_prefixLength);
 
-          selectorName[sc_prefixLength] = toupper(rawKey[0]);
+          selectorName[sc_prefixLength] = toupper(((const uint8_t*)rawKey)[0]);
           // Copy the rest of the key, including the null terminator
           memcpy(&selectorName[sc_prefixLength + 1], &rawKey[1], rawKeyLength);
           sel = sel_registerName(selectorName);
@@ -1075,7 +1112,7 @@ static void *s_kvoObservationInfoAssociationKey; // has no value; pointer used
           selectorName = (char *) malloc(bufferSize);
           memcpy(selectorName, sc_prefix, sc_prefixLength);
 
-          selectorName[sc_prefixLength] = toupper(rawKey[0]);
+          selectorName[sc_prefixLength] = toupper(((const uint8_t*)rawKey)[0]);
           // Copy the rest of the key, including the null terminator
           memcpy(&selectorName[sc_prefixLength + 1], &rawKey[1], keyLength);
 
@@ -1135,10 +1172,12 @@ static void *s_kvoObservationInfoAssociationKey; // has no value; pointer used
           [change setObject:newValue forKey:NSKeyValueChangeNewKey];
         }
 
+      RETAIN(observer);
       [observer observeValueForKeyPath:keyPath
                               ofObject:self
                                 change:change
                                context:context];
+      RELEASE(observer);
     }
 }
 
@@ -1225,7 +1264,7 @@ _dispatchWillChange(_NSKVOObservationInfo *observationInfo,
    * array.  Registering or removing an observer replaces the array rather
    * than changing it, so what is locked here cannot be added to or taken
    * away from before it is unlocked. */
-  [observationInfo pushChangeSet: observers];
+  [observationInfo pushChangeSet: observers forKey: key];
   for (_NSKVOKeyObserver *keyObserver in observers)
     {
       _NSKVOKeypathObserver *keypathObserver;
@@ -1247,14 +1286,16 @@ _dispatchWillChange(_NSKVOObservationInfo *observationInfo,
           if (options & NSKeyValueObservingOptionPrior)
             {
               NSMutableDictionary *change = keypathObserver.pendingChange;
+              id                   observer = [keypathObserver retainedObserver];
 
               [change setObject:[NSNumber numberWithBool: YES]
                          forKey:NSKeyValueChangeNotificationIsPriorKey];
-              [keypathObserver.observer
+              [observer
                 observeValueForKeyPath:keypathObserver.keypath
                               ofObject:keypathObserver.object
                                 change:change
                                context:keypathObserver.context];
+              RELEASE(observer);
               [change
                 removeObjectForKey:NSKeyValueChangeNotificationIsPriorKey];
             }
@@ -1294,7 +1335,7 @@ _dispatchDidChange(_NSKVOObservationInfo *observationInfo,
   /* Exactly what _dispatchWillChange locked, so that an observer registered
    * or removed while the change was in progress cannot leave a key path
    * observer locked, or unlock one that was never locked. */
-  observers = [observationInfo currentChangeSet];
+  observers = [observationInfo changeSetForKey: key];
   index = [observers count];
   if (index > sizeof(held) / sizeof(held[0]))
     {
@@ -1340,7 +1381,7 @@ _dispatchDidChange(_NSKVOObservationInfo *observationInfo,
         }
       [keypathObserver unlockChange];
     }
-  [observationInfo popChangeSet];
+  [observationInfo popChangeSetForKey: key];
   [observationInfo unlockChange];
 
   for (index = 0; index < count; index++)
@@ -1354,11 +1395,14 @@ _dispatchDidChange(_NSKVOObservationInfo *observationInfo,
        * notifications are delivered, so skip it either way. */
       if (!keyObserver.isRemoved)
         {
-          [keypathObserver.observer
+          id observer = [keypathObserver retainedObserver];
+
+          [observer
             observeValueForKeyPath: keypathObserver.keypath
                           ofObject: keypathObserver.object
                             change: pending[index].change
                            context: keypathObserver.context];
+          RELEASE(observer);
         }
       [keypathObserver endDelivery];
       [pending[index].change release];
@@ -1728,9 +1772,24 @@ NSObject (NSKeyValueObservingPrivate)
 
 struct _kvoNotifyContext
 {
-  id	oldValue;
-  id	newValue;
+  id		object;
+  NSString	*key;
+  id		oldValue;
+  id		newValue;
 };
+
+/* The old and new values given are those of the notified key.  An observer
+ * of another key path, one that depends on this key or goes through it, gets
+ * the values of its own key path instead, read after the change.
+ */
+static inline BOOL
+_observesNotifiedKey(_NSKVOKeypathObserver *keypathObserver,
+  struct _kvoNotifyContext *ctx)
+{
+  return keypathObserver.object == ctx->object
+    && [keypathObserver.keypath isEqualToString: ctx->key];
+}
+
 static void
 _kvoWillNotifyChange(_NSKVOKeyObserver *keyObserver, void *context)
 {
@@ -1743,12 +1802,25 @@ _kvoWillNotifyChange(_NSKVOKeyObserver *keyObserver, void *context)
 
   if (options & NSKeyValueObservingOptionOld)
     {
-      [change setObject: (ctx->oldValue ? ctx->oldValue : [NSNull null])
+      id oldValue;
+
+      if (_observesNotifiedKey(keypathObserver, ctx))
+	{
+	  oldValue = ctx->oldValue;
+	}
+      else
+	{
+	  /* The key has already changed, so this is the new value. */
+	  oldValue = [keypathObserver.object
+	    valueForKeyPath: keypathObserver.keypath];
+	}
+      [change setObject: (oldValue ? oldValue : [NSNull null])
                  forKey: NSKeyValueChangeOldKey];
     }
 
   keypathObserver.pendingChange = change;
 }
+
 static void
 _kvoDidNotifyChange(_NSKVOKeyObserver *keyObserver, void *context)
 {
@@ -1760,7 +1832,18 @@ _kvoDidNotifyChange(_NSKVOKeyObserver *keyObserver, void *context)
       [[change objectForKey: NSKeyValueChangeKindKey] integerValue]
         != NSKeyValueChangeRemoval)
     {
-      [change setObject: (ctx->newValue ? ctx->newValue : [NSNull null])
+      id newValue;
+
+      if (_observesNotifiedKey(keypathObserver, ctx))
+	{
+	  newValue = ctx->newValue;
+	}
+      else
+	{
+	  newValue = [keypathObserver.object
+	    valueForKeyPath: keypathObserver.keypath];
+	}
+      [change setObject: (newValue ? newValue : [NSNull null])
                  forKey: NSKeyValueChangeNewKey];
     }
 }
@@ -1774,7 +1857,7 @@ _kvoDidNotifyChange(_NSKVOKeyObserver *keyObserver, void *context)
 
   if (info)
     {
-      struct _kvoNotifyContext ctx = { oldValue, newValue };
+      struct _kvoNotifyContext ctx = { self, key, oldValue, newValue };
       _dispatchWillChange(info, self, key, _kvoWillNotifyChange, &ctx);
       _dispatchDidChange(info, self, key, _kvoDidNotifyChange, &ctx);
     }

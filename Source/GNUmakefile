@@ -47,9 +47,16 @@ include $(GNUSTEP_MAKEFILES)/common.make
 include ../Version
 include ../config.mak
 
-# Interface version changes with each minor release
+# Interface version changes with each minor release and is normally
+# inferred from the version information if it has not been specified.
+
+ifeq ($(libgnustep-base_INTERFACE_VERSION),)
 libgnustep-base_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
+
+ifeq ($(libgnustep-baseadd_INTERFACE_VERSION),)
 libgnustep-baseadd_INTERFACE_VERSION=$(MAJOR_VERSION).$(MINOR_VERSION)
+endif
 
 PACKAGE_NAME = gnustep-base
 
@@ -73,6 +80,9 @@ else
   ifeq ($(HAVE_BLOCKS),0)
     libgnustep-base_SUBPROJECTS = ObjectiveC2
     OBJECTIVEC2_HEADERS += blocks_runtime.h
+  endif
+  ifeq ($(OBJCAUTORELEASEPOOL),0)
+    libgnustep-base_SUBPROJECTS = ObjectiveC2
   endif
 endif
 
@@ -144,11 +154,13 @@ NSData+GNUstepBase.h \
 NSDebug+GNUstepBase.h \
 NSFileHandle+GNUstepBase.h \
 NSHashTable+GNUstepBase.h \
+NSHost+GNUstepBase.h \
 NSMutableString+GNUstepBase.h \
 NSNetServices+GNUstepBase.h \
 NSNumber+GNUstepBase.h \
 NSObject+GNUstepBase.h \
 NSProcessInfo+GNUstepBase.h \
+NSProgress+GNUstepBase.h \
 NSStream+GNUstepBase.h \
 NSString+GNUstepBase.h \
 NSTask+GNUstepBase.h \
@@ -306,6 +318,7 @@ NSProtocolChecker.m \
 NSProxy.m \
 NSRange.m \
 NSRegularExpression.m\
+NSRelativeDateTimeFormatter.m \
 NSRunLoop.m \
 NSScanner.m \
 NSScriptClassDescription.m \
@@ -374,6 +387,9 @@ else
   BASE_MFILES += \
   NSKeyValueObserving.m
 endif
+
+# Works around a clang miscompile of GSPrivateFormat (see configure.ac).
+GSFormat.m_FILE_FLAGS += $(GSFORMAT_CFLAGS)
 
 ifeq ($(OBJC_RUNTIME_LIB), ng)
   BASE_MFILES += \
@@ -547,6 +563,7 @@ NSProtocolChecker.h \
 NSProxy.h \
 NSRange.h \
 NSRegularExpression.h\
+NSRelativeDateTimeFormatter.h \
 NSRunLoop.h \
 NSScanner.h \
 NSScriptClassDescription.h \
@@ -640,10 +657,11 @@ libgnustep-base_HEADER_FILES = $(FOUNDATION_HEADERS)
 # Resources
 RESOURCE_SET_NAME = libbase-resources
 
-# This is for gnustep-make >= 14-02-2007
-libbase-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(MAJOR_VERSION).$(MINOR_VERSION)/Resources
-# This is kept temporarily for gnustep-make < 14-02-2007
-libbase-resources_RESOURCE_FILES_INSTALL_DIR = /Library/Libraries/Resources/gnustep-base
+# The install directory can be specified, but if it hasn't been we assume
+# that the versioning of resources should follow that of the library interface.
+ifeq ($(base-resources_INSTALL_DIR),)
+libbase-resources_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/gnustep-base/Versions/$(libgnustep-base_INTERFACE_VERSION)/Resources
+endif
 
 libbase-resources_LANGUAGES =
 libbase-resources_LOCALIZED_RESOURCE_FILES =
@@ -672,4 +690,3 @@ include $(GNUSTEP_MAKEFILES)/library.make
 include $(GNUSTEP_MAKEFILES)/resource-set.make
 
 -include Makefile.postamble
-

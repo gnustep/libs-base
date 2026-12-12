@@ -689,6 +689,7 @@ HAVE_BLOCKS
 OBJC2RUNTIME
 OBJCFASTENUMERATION
 OBJCSETFASTENUMERATION
+OBJCAUTORELEASEPOOL
 OBJCSYNC
 NX_CONST_STRING_CLASS
 NX_CONST_STRING_OBJCFLAGS
@@ -737,6 +738,7 @@ PKG_CONFIG_LIBDIR
 PKG_CONFIG_PATH
 PKG_CONFIG
 WHOAMI
+GSFORMAT_CFLAGS
 CLANG_CC
 CPP
 OBJEXT
@@ -3781,7 +3783,7 @@ if test x"$GNUSTEP_SYSTEM_TOOLS" = x""; then GNUSTEP_SYSTEM_TOOLS=$GNUSTEP_SYSTE
 if test x"$GNUSTEP_SYSTEM_ADMIN_TOOLS" = x""; then GNUSTEP_SYSTEM_ADMIN_TOOLS=$GNUSTEP_SYSTEM_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_SYSTEM_LIBRARY" = x""; then GNUSTEP_SYSTEM_LIBRARY=$GNUSTEP_SYSTEM_ROOT/Library; fi
 if test x"$GNUSTEP_SYSTEM_LIBRARIES" = x""; then GNUSTEP_SYSTEM_LIBRARIES=$GNUSTEP_SYSTEM_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_SYSTEM_RESOURCES" = x""; then GNUSTEP_SYSTEM_RESOURCES=$GNUSTEP_SYSTEM_LIBRARY/Resources; fi
+if test x"$GNUSTEP_SYSTEM_RESOURCES" = x""; then GNUSTEP_SYSTEM_RESOURCES=$GNUSTEP_SYSTEM_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_SYSTEM_SERVICES" = x""; then GNUSTEP_SYSTEM_SERVICES=$GNUSTEP_SYSTEM_LIBRARY/Services; fi
 if test x"$GNUSTEP_SYSTEM_HEADERS" = x""; then GNUSTEP_SYSTEM_HEADERS=$GNUSTEP_SYSTEM_LIBRARY/Headers; fi
 if test x"$GNUSTEP_SYSTEM_DOC" = x""; then GNUSTEP_SYSTEM_DOC=$GNUSTEP_SYSTEM_LIBRARY/Documentation; fi
@@ -3795,7 +3797,7 @@ if test x"$GNUSTEP_NETWORK_TOOLS" = x""; then GNUSTEP_NETWORK_TOOLS=$GNUSTEP_NET
 if test x"$GNUSTEP_NETWORK_ADMIN_TOOLS" = x""; then GNUSTEP_NETWORK_ADMIN_TOOLS=$GNUSTEP_NETWORK_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_NETWORK_LIBRARY" = x""; then GNUSTEP_NETWORK_LIBRARY=$GNUSTEP_NETWORK_ROOT/Library; fi
 if test x"$GNUSTEP_NETWORK_LIBRARIES" = x""; then GNUSTEP_NETWORK_LIBRARIES=$GNUSTEP_NETWORK_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_NETWORK_RESOURCES" = x""; then GNUSTEP_NETWORK_RESOURCES=$GNUSTEP_NETWORK_LIBRARY/Resources; fi
+if test x"$GNUSTEP_NETWORK_RESOURCES" = x""; then GNUSTEP_NETWORK_RESOURCES=$GNUSTEP_NETWORK_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_NETWORK_SERVICES" = x""; then GNUSTEP_NETWORK_SERVICES=$GNUSTEP_NETWORK_LIBRARY/Services; fi
 if test x"$GNUSTEP_NETWORK_HEADERS" = x""; then GNUSTEP_NETWORK_HEADERS=$GNUSTEP_NETWORK_LIBRARY/Headers; fi
 if test x"$GNUSTEP_NETWORK_DOC" = x""; then GNUSTEP_NETWORK_DOC=$GNUSTEP_NETWORK_LIBRARY/Documentation; fi
@@ -3809,7 +3811,7 @@ if test x"$GNUSTEP_LOCAL_TOOLS" = x""; then GNUSTEP_LOCAL_TOOLS=$GNUSTEP_LOCAL_R
 if test x"$GNUSTEP_LOCAL_ADMIN_TOOLS" = x""; then GNUSTEP_LOCAL_ADMIN_TOOLS=$GNUSTEP_LOCAL_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_LOCAL_LIBRARY" = x""; then GNUSTEP_LOCAL_LIBRARY=$GNUSTEP_LOCAL_ROOT/Library; fi
 if test x"$GNUSTEP_LOCAL_LIBRARIES" = x""; then GNUSTEP_LOCAL_LIBRARIES=$GNUSTEP_LOCAL_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_LOCAL_RESOURCES" = x""; then GNUSTEP_LOCAL_RESOURCES=$GNUSTEP_LOCAL_LIBRARY/Resources; fi
+if test x"$GNUSTEP_LOCAL_RESOURCES" = x""; then GNUSTEP_LOCAL_RESOURCES=$GNUSTEP_LOCAL_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_LOCAL_SERVICES" = x""; then GNUSTEP_LOCAL_SERVICES=$GNUSTEP_LOCAL_LIBRARY/Services; fi
 if test x"$GNUSTEP_LOCAL_HEADERS" = x""; then GNUSTEP_LOCAL_HEADERS=$GNUSTEP_LOCAL_LIBRARY/Headers; fi
 if test x"$GNUSTEP_LOCAL_DOC" = x""; then GNUSTEP_LOCAL_DOC=$GNUSTEP_LOCAL_LIBRARY/Documentation; fi
@@ -3823,7 +3825,7 @@ if test x"$GNUSTEP_USER_DIR_TOOLS" = x""; then GNUSTEP_USER_DIR_TOOLS=$GNUSTEP_U
 if test x"$GNUSTEP_USER_DIR_ADMIN_TOOLS" = x""; then GNUSTEP_USER_DIR_ADMIN_TOOLS=$GNUSTEP_USER_DIR/Tools/Admin; fi
 if test x"$GNUSTEP_USER_DIR_LIBRARY" = x""; then GNUSTEP_USER_DIR_LIBRARY=$GNUSTEP_USER_DIR/Library; fi
 if test x"$GNUSTEP_USER_DIR_LIBRARIES" = x""; then GNUSTEP_USER_DIR_LIBRARIES=$GNUSTEP_USER_DIR/Libraries; fi
-if test x"$GNUSTEP_USER_DIR_RESOURCES" = x""; then GNUSTEP_USER_DIR_RESOURCES=$GNUSTEP_USER_DIR/Resources; fi
+if test x"$GNUSTEP_USER_DIR_RESOURCES" = x""; then GNUSTEP_USER_DIR_RESOURCES=$GNUSTEP_USER_DIR/Tools/Resources; fi
 if test x"$GNUSTEP_USER_DIR_SERVICES" = x""; then GNUSTEP_USER_DIR_SERVICES=$GNUSTEP_USER_DIR/Services; fi
 if test x"$GNUSTEP_USER_DIR_HEADERS" = x""; then GNUSTEP_USER_DIR_HEADERS=$GNUSTEP_USER_DIR/Headers; fi
 if test x"$GNUSTEP_USER_DIR_DOC" = x""; then GNUSTEP_USER_DIR_DOC=$GNUSTEP_USER_DIR/Documentation; fi
@@ -3892,6 +3894,29 @@ esac
 # GNUSTEP_INSTALLATION_DOMAIN that is used at runtime.
 GNUSTEP_BASE_DOMAIN=$result
 
+
+# gnustep-config also prints the user domain's header and library
+# directories, which belong to whoever runs configure (for example
+# /home/runneradmin on a CI machine).  Leave them out of gnustep-base.pc
+# unless gnustep-base itself is installed into the user domain.
+if test "$GNUSTEP_BASE_DOMAIN" != USER; then
+  gs_pc_user_headers=`gnustep-config --variable=GNUSTEP_USER_HEADERS`
+  gs_pc_user_libraries=`gnustep-config --variable=GNUSTEP_USER_LIBRARIES`
+  gs_pc_flags=
+  for gs_pc_flag in $BASEFLAGS; do
+    if test "x$gs_pc_flag" != "x-I$gs_pc_user_headers"; then
+      gs_pc_flags="${gs_pc_flags:+$gs_pc_flags }$gs_pc_flag"
+    fi
+  done
+  BASEFLAGS=$gs_pc_flags
+  gs_pc_flags=
+  for gs_pc_flag in $BASELIBS; do
+    if test "x$gs_pc_flag" != "x-L$gs_pc_user_libraries"; then
+      gs_pc_flags="${gs_pc_flags:+$gs_pc_flags }$gs_pc_flag"
+    fi
+  done
+  BASELIBS=$gs_pc_flags
+fi
 
 #
 # If we are on mingw, we now want to convert the paths to relative
@@ -6072,6 +6097,40 @@ printf '%s\n' "no" >&6; }
 fi
 
 
+# LLVM's DFA jump threading pass (on by default from clang 23) miscompiles the
+# computed-goto table in GSPrivateFormat (llvm/llvm-project#231864).
+GSFORMAT_CFLAGS=
+if test "$CLANG_CC" = "yes"; then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the compiler accepts -mllvm -enable-dfa-jump-thread=false" >&5
+printf %s "checking whether the compiler accepts -mllvm -enable-dfa-jump-thread=false... " >&6; }
+  saved_CFLAGS="$CFLAGS"
+  CFLAGS="$CFLAGS -mllvm -enable-dfa-jump-thread=false"
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+    GSFORMAT_CFLAGS="-mllvm -enable-dfa-jump-thread=false"
+else case e in #(
+  e) { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; } ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+  CFLAGS="$saved_CFLAGS"
+fi
+
+
 
 # Large file support needed by NSData/NSFileHandle.
 # These macros must be called after AC_USE_SYSTEM_EXTENSIONS because
@@ -6816,6 +6875,152 @@ printf '%s\n' "no" >&6; };
       fi
     fi
   fi
+
+  # Test for modern gcc atomic builtins
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for GCC __atomic builtins" >&5
+printf %s "checking for GCC __atomic builtins... " >&6; }
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+
+	  int g = 0;
+
+int
+main (void)
+{
+
+	  int d = __atomic_load_n(&g, __ATOMIC_RELAXED);
+	  __atomic_store_n(&g, d, __ATOMIC_RELEASE);
+	  return 0;
+
+  ;
+  return 0;
+}
+
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+printf '%s\n' "#define HAVE_GCC_ATOMIC_BUILTINS 1" >>confdefs.h
+
+
+else case e in #(
+  e)
+      # Fallback check with -latomic
+      saved_LIBS="$LIBS"
+      LIBS="$LIBS -latomic"
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+
+	      int g = 0;
+
+int
+main (void)
+{
+
+	      int d = __atomic_load_n(&g, __ATOMIC_RELAXED);
+	      __atomic_store_n(&g, d, __ATOMIC_RELEASE);
+	      return 0;
+
+  ;
+  return 0;
+}
+
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+
+	  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes (with -latomic)" >&5
+printf '%s\n' "yes (with -latomic)" >&6; }
+
+printf '%s\n' "#define HAVE_GCC_ATOMIC_BUILTINS 1" >>confdefs.h
+
+
+else case e in #(
+  e)
+	  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+	  LIBS="$saved_LIBS"
+       ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+   ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+
+  if test "$have_atomic" = "no"; then
+    saved_LIBS="$LIBS"
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for fetch_add in -latomic" >&5
+printf %s "checking for fetch_add in -latomic... " >&6; }
+if test ${ac_cv_lib_atomic_fetch_add+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) ac_check_lib_save_LIBS=$LIBS
+LIBS="-latomic  $LIBS"
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.
+   The 'extern "C"' is for builds by C++ compilers;
+   although this is not generally supported in C code supporting it here
+   has little cost and some practical benefit (sr 110532).  */
+#ifdef __cplusplus
+extern "C"
+#endif
+char fetch_add (void);
+int
+main (void)
+{
+return fetch_add ();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_lib_atomic_fetch_add=yes
+else case e in #(
+  e) ac_cv_lib_atomic_fetch_add=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+LIBS=$ac_check_lib_save_LIBS ;;
+esac
+fi
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_atomic_fetch_add" >&5
+printf '%s\n' "$ac_cv_lib_atomic_fetch_add" >&6; }
+if test "x$ac_cv_lib_atomic_fetch_add" = xyes
+then :
+  printf '%s\n' "#define HAVE_LIBATOMIC 1" >>confdefs.h
+
+  LIBS="-latomic $LIBS"
+
+fi
+
+    if test "x$ac_cv_lib_atomic_fetch_add" = xyes; then
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; };
+      LIBS="$LIBS -latomic";
+    else
+      as_fn_error $? "no libatomic found and atomic functions" "$LINENO" 5
+      LIBS="$saved_LIBS"
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; };
+    fi
+  fi
+
 ac_ext=c
 ac_cpp='$CPP $CPPFLAGS'
 ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
@@ -8448,6 +8653,13 @@ then :
 
 fi
 
+    ac_fn_c_check_func "$LINENO" "ns_initparse" "ac_cv_func_ns_initparse"
+if test "x$ac_cv_func_ns_initparse" = xyes
+then :
+  printf '%s\n' "#define HAVE_NS_INITPARSE 1" >>confdefs.h
+
+fi
+
   else
     LIBS="$saveLIBS"
   fi
@@ -9635,6 +9847,32 @@ fi
     if test "$OBJC_RUNTIME_LIB" = "ng"; then
       as_fn_error $? "The objc runtime library does not appear to have synchronisation support.  Try re-configuring gnustep-make with a CPPFLAGS variable containing a -L point to specify the directory containing the correct libobjc, or using the --with-objc-lib-flag=... option." "$LINENO" 5
     fi
+  fi
+fi
+
+
+#--------------------------------------------------------------------
+# Check for autorelease pool support in runtime
+#--------------------------------------------------------------------
+if test "$host_os" = windows -a "$OBJC_RUNTIME_LIB" = "ng"; then
+  # On Windows MSVC, AC_CHECK_FUNCS() will throw linker errors ("relocation
+  # against symbol in discarded section") as the file won't contain any actual
+  # ObjC code, so we just assume the function is there.
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: assuming objc_autoreleasePoolPush() on Windows MSVC" >&5
+printf '%s\n' "$as_me: assuming objc_autoreleasePoolPush() on Windows MSVC" >&6;}
+  OBJCAUTORELEASEPOOL=1
+else
+  ac_fn_c_check_func "$LINENO" "objc_autoreleasePoolPush" "ac_cv_func_objc_autoreleasePoolPush"
+if test "x$ac_cv_func_objc_autoreleasePoolPush" = xyes
+then :
+  printf '%s\n' "#define HAVE_OBJC_AUTORELEASEPOOLPUSH 1" >>confdefs.h
+
+fi
+
+  if test $ac_cv_func_objc_autoreleasePoolPush = yes ; then
+    OBJCAUTORELEASEPOOL=1
+  else
+    OBJCAUTORELEASEPOOL=0
   fi
 fi
 
@@ -12130,15 +12368,27 @@ fi
 
 
 USE_ZLIB=0
-ac_fn_c_check_header_compile "$LINENO" "zlib.h" "ac_cv_header_zlib_h" "$ac_includes_default"
+
+if test -n "$PKG_CONFIG"; then
+  if $PKG_CONFIG --exists zlib; then
+    USE_ZLIB=1
+    ZLIB_CFLAGS=`$PKG_CONFIG --cflags zlib`
+    ZLIB_LIBS=`$PKG_CONFIG --libs zlib`
+    CFLAGS="$CFLAGS $ZLIB_CFLAGS"
+    LIBS="$LIBS $ZLIB_LIBS"
+  fi
+fi
+
+if test "$ZLIB_LIBS" = ""; then
+  ac_fn_c_check_header_compile "$LINENO" "zlib.h" "ac_cv_header_zlib_h" "$ac_includes_default"
 if test "x$ac_cv_header_zlib_h" = xyes
 then :
   printf '%s\n' "#define HAVE_ZLIB_H 1" >>confdefs.h
 
 fi
 
-if test $ac_cv_header_zlib_h = yes; then
-  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for gzseek in -lz" >&5
+  if test $ac_cv_header_zlib_h = yes; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for gzseek in -lz" >&5
 printf %s "checking for gzseek in -lz... " >&6; }
 if test ${ac_cv_lib_z_gzseek+y}
 then :
@@ -12189,9 +12439,10 @@ else case e in #(
 esac
 fi
 
-  if test "$zlib_ok" = yes; then
-    LIBS="$LIBS -lz"
-    USE_ZLIB=1
+    if test "$zlib_ok" = yes; then
+      LIBS="$LIBS -lz"
+      USE_ZLIB=1
+    fi
   fi
 fi
 
@@ -12373,13 +12624,20 @@ fi
 #--------------------------------------------------------------------
 # This needed by NSString for handling of %@ printf directive.
 #--------------------------------------------------------------------
-ac_fn_c_check_func "$LINENO" "register_printf_specifier" "ac_cv_func_register_printf_specifier"
+# Some systems export register_printf_specifier without declaring it in printf.h.
+ac_fn_check_decl "$LINENO" "register_printf_specifier" "ac_cv_have_decl_register_printf_specifier" "#include <stdio.h>
+#include <printf.h>
+" "$ac_c_undeclared_builtin_options$ac_c_future_darwin_options" "CFLAGS"
+if test "x$ac_cv_have_decl_register_printf_specifier" = xyes
+then :
+  ac_fn_c_check_func "$LINENO" "register_printf_specifier" "ac_cv_func_register_printf_specifier"
 if test "x$ac_cv_func_register_printf_specifier" = xyes
 then :
   printf '%s\n' "#define HAVE_REGISTER_PRINTF_SPECIFIER 1" >>confdefs.h
 
 fi
 
+fi
 ac_fn_c_check_func "$LINENO" "register_printf_function" "ac_cv_func_register_printf_function"
 if test "x$ac_cv_func_register_printf_function" = xyes
 then :
@@ -15730,6 +15988,39 @@ then :
 
 fi
 
+  # Check for the autorelease pool hooks.  They are variables declared only in
+  # a private header, which is not normally installed, so we declare them
+  # ourselves (using the same linkage as libdispatch's public declarations).
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libdispatch autorelease pool hooks" >&5
+printf %s "checking for libdispatch autorelease pool hooks... " >&6; }
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <dispatch/dispatch.h>
+DISPATCH_EXPORT void *(*_dispatch_begin_NSAutoReleasePool)(void);
+DISPATCH_EXPORT void (*_dispatch_end_NSAutoReleasePool)(void *);
+int
+main (void)
+{
+return _dispatch_begin_NSAutoReleasePool != 0
+  || _dispatch_end_NSAutoReleasePool != 0;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+printf '%s\n' "#define HAVE_DISPATCH_AUTORELEASE_POOL_HOOKS 1" >>confdefs.h
+
+else case e in #(
+  e) { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; } ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
 fi
 
 

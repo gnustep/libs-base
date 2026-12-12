@@ -54,14 +54,33 @@ cleanup_namespaces(xmlNodePtr node, xmlNsPtr ns)
     || (node->type == XML_ELEMENT_NODE))
     {
       xmlNsPtr ns1 = node->ns;
-      
-      if (ns1 == ns)
+      xmlNsPtr placeholders = NULL;
+
+      // Drop the href-less declaration adoption left for this prefix
+      if (node->type == XML_ELEMENT_NODE)
         {
-          return;
+          xmlNsPtr *link = &node->nsDef;
+
+          while (*link != NULL)
+            {
+              xmlNsPtr cur = *link;
+
+              if (cur != ns && cur->href == NULL
+                && xmlStrcmp(cur->prefix, ns->prefix) == 0)
+                {
+                  *link = cur->next;
+                  cur->next = placeholders;
+                  placeholders = cur;
+                }
+              else
+                {
+                  link = &cur->next;
+                }
+            }
         }
 
       // Either both the same or one NULL and the other the same
-      if (ns1 != NULL)
+      if (ns1 != NULL && ns1 != ns)
 	{
 	  BOOL	equalPrefix;
 
@@ -72,20 +91,20 @@ cleanup_namespaces(xmlNodePtr node, xmlNsPtr ns)
 	      || (xmlStrcmp(ns1->href, ns->href) == 0)))
 	    {
 	      xmlSetNs(node, ns);
-	      if (ns1->href != NULL)
-		{
-	          //xmlFreeNs(ns1);
-		}
 	    }
 	}
  
       cleanup_namespaces(node->children, ns);
-      cleanup_namespaces(node->next, ns);
       if (node->type == XML_ELEMENT_NODE)
         {
           cleanup_namespaces((xmlNodePtr)node->properties, ns);
         }
+      if (placeholders != NULL)
+        {
+          xmlFreeNsList(placeholders);
+        }
     }
+  cleanup_namespaces(node->next, ns);
 }
 
 /* Move one string of a node to the document the node is joining.
@@ -252,6 +271,99 @@ ensure_oldNs(xmlNodePtr node)
     }
   return newDoc;
 }
+
+#if LIBXML_VERSION >= 20620 && LIBXML_VERSION < 21200
+static BOOL
+ns_in_scope(xmlNodePtr node, xmlNsPtr ns)
+{
+  for (; node != NULL && node->type == XML_ELEMENT_NODE; node = node->parent)
+    {
+      xmlNsPtr cur;
+
+      for (cur = node->nsDef; cur != NULL; cur = cur->next)
+        {
+          if (xmlStrEqual(cur->prefix, ns->prefix)
+            || xmlStrEqual(cur->href, ns->href))
+            {
+              return YES;
+            }
+        }
+    }
+  return NO;
+}
+
+static void
+rebind_ns(xmlNodePtr node, xmlNsPtr from, xmlNsPtr to, BOOL siblings)
+{
+  while (node != NULL)
+    {
+      if (node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE)
+        {
+          if (node->ns == from)
+            {
+              node->ns = to;
+            }
+          if (node->type == XML_ELEMENT_NODE)
+            {
+              rebind_ns((xmlNodePtr)node->properties, from, to, YES);
+            }
+          rebind_ns(node->children, from, to, YES);
+        }
+      node = siblings ? node->next : NULL;
+    }
+}
+
+/* Declare on parent a copy of each of its document's placeholders that
+ * nothing in scope there binds, and return how many it declared.
+ */
+static NSUInteger
+declare_placeholders(xmlNodePtr parent)
+{
+  NSUInteger    count = 0;
+  xmlNsPtr      ns;
+
+  if (parent->type != XML_ELEMENT_NODE)
+    {
+      return 0;
+    }
+  for (ns = parent->doc->oldNs; ns != NULL; ns = ns->next)
+    {
+      if (ns->href != NULL && !xmlStrEqual(ns->href, XML_XML_NAMESPACE)
+        && !ns_in_scope(parent, ns))
+        {
+          xmlNsPtr      copy = xmlNewNs(NULL, ns->href, ns->prefix);
+
+          copy->next = parent->nsDef;
+          parent->nsDef = copy;
+          count++;
+        }
+    }
+  return count;
+}
+
+/* Remove the copies declare_placeholders() made, pointing the nodes of
+ * child that adoption bound to one back at its placeholder.
+ */
+static void
+unbind_placeholders(xmlNodePtr parent, NSUInteger count, xmlNodePtr child)
+{
+  while (count-- > 0)
+    {
+      xmlNsPtr  copy = parent->nsDef;
+      xmlNsPtr  ns = parent->doc->oldNs;
+
+      while (!xmlStrEqual(ns->href, copy->href)
+        || !xmlStrEqual(ns->prefix, copy->prefix))
+        {
+          ns = ns->next;
+        }
+      parent->nsDef = copy->next;
+      rebind_ns(child, copy, ns, NO);
+      copy->next = NULL;
+      xmlFreeNs(copy);
+    }
+}
+#endif
 
 #if LIBXML_VERSION >= 21200
 /* Recursively update document pointers without calling xmlSetTreeDoc
@@ -860,6 +972,7 @@ isEqualTree(xmlNodePtr nodeA, xmlNodePtr nodeB)
                 {
                   xmlNsPtr cur = ns;
                   xmlNsPtr oldNs1;
+                  xmlNsPtr same = NULL;
 
                   // Need to transfer the namespace to the new tree
                   // Unlink in old
@@ -874,17 +987,39 @@ isEqualTree(xmlNodePtr nodeA, xmlNodePtr nodeB)
 
                   ns = ns->next;
                   cur->next = NULL;
-                  
-                  // Insert in new
-                  oldNs1 = parentNode->doc->oldNs;
-                  while (oldNs1)
+
+                  if (cur->href == NULL)
                     {
-                      if (oldNs1->next == NULL)
+                      for (oldNs1 = parentNode->doc->oldNs; oldNs1 != NULL;
+                        oldNs1 = oldNs1->next)
                         {
-                          oldNs1->next = cur;
-                          break;
+                          if (oldNs1->href == NULL
+                            && xmlStrcmp(oldNs1->prefix, cur->prefix) == 0)
+                            {
+                              same = oldNs1;
+                              break;
+                            }
                         }
-                      oldNs1 = oldNs1->next;
+                    }
+                  if (same != NULL)
+                    {
+                      // One unresolved prefix, not one per node using it
+                      cleanup_namespaces(childNode, same);
+                      xmlFreeNs(cur);
+                    }
+                  else
+                    {
+                      // Insert in new
+                      oldNs1 = parentNode->doc->oldNs;
+                      while (oldNs1)
+                        {
+                          if (oldNs1->next == NULL)
+                            {
+                              oldNs1->next = cur;
+                              break;
+                            }
+                          oldNs1 = oldNs1->next;
+                        }
                     }
                 }
               else
@@ -909,8 +1044,13 @@ isEqualTree(xmlNodePtr nodeA, xmlNodePtr nodeB)
               updateTreeDocManually(childNode, parentNode->doc);
             }
 #elif LIBXML_VERSION >= 20620
-          xmlDOMWrapAdoptNode(NULL, childNode->doc, childNode, 
-                              parentNode->doc, parentNode, 0);
+          {
+            NSUInteger  count = declare_placeholders(parentNode);
+
+            xmlDOMWrapAdoptNode(NULL, childNode->doc, childNode,
+                                parentNode->doc, parentNode, 0);
+            unbind_placeholders(parentNode, count, childNode);
+          }
 #else
           xmlSetTreeDoc(childNode, parentNode->doc);
 #endif
@@ -1320,10 +1460,10 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
 
 + (NSString*) localNameForName: (NSString*)name
 {
-  const xmlChar *xmlName = XMLSTRING(name); 
-  xmlChar *prefix = NULL;
-  xmlChar *localName;
-  NSString *result = name;
+  const xmlChar	*xmlName = XMLSTRING(name); 
+  xmlChar 	*prefix = NULL;
+  xmlChar 	*localName;
+  NSString 	*result = name;
 
   if (NULL == xmlName)
     return nil;
@@ -1552,9 +1692,10 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
           if (theNode->type == XML_NAMESPACE_DECL)
             {
               ((xmlNsPtr)theNode)->_private = NULL;
-              // FIXME: Not sure when to free the node here,
-              // the same namespace node might be referenced
-              // from other places.
+              /* FIXME: Not sure when to free the node here,
+               * the same namespace node might be referenced
+               * from other places.
+	       */
               xmlFreeNode(theNode);
             }
           else
@@ -1567,8 +1708,9 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
                     {
                       xmlFreeDoc((xmlDocPtr)theNode);
                     }
-                  else if (theNode->type == XML_ENTITY_DECL && 
-                           ((xmlEntityPtr)theNode)->etype == XML_INTERNAL_PREDEFINED_ENTITY)
+                  else if (theNode->type == XML_ENTITY_DECL
+		    && ((xmlEntityPtr)theNode)->etype
+		      == XML_INTERNAL_PREDEFINED_ENTITY)
                     {
                       // Don't free internal entity nodes
                     }
@@ -1577,7 +1719,9 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
                       xmlDocPtr tmp = theNode->doc;
 
                       xmlFreeNode(theNode);
-                      // Free the private document we allocated in detach or ensure_oldNs
+                      /* Free the private document we allocated in detach
+		       * or ensure_oldNs
+		       */
                       if (tmp && tmp == internal->detached)
                         {
                           xmlFreeDoc(tmp);
@@ -1588,7 +1732,7 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
         }
       GS_DESTROY_INTERNAL(NSXMLNode);
     }
-  [super dealloc];
+  DEALLOC
 }
 
 - (void) detach
@@ -1627,9 +1771,11 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
                */
               internal->detached = xmlNewDoc((xmlChar *)"1.0");
               
-              // xmlDOMWrapAdoptNode can crash on some libxml2 versions (e.g., 2.9.14)
-              // with namespace nodes. Use manual doc assignment instead.
-              // Unlink first to disconnect from parent/siblings
+              /* xmlDOMWrapAdoptNode can crash on some libxml2
+	       * versions (e.g., 2.9.14)
+               * with namespace nodes. Use manual doc assignment instead.
+               * Unlink first to disconnect from parent/siblings
+	       */
               xmlUnlinkNode(theNode);
               setTreeDoc(theNode, internal->detached);
             }
@@ -2011,6 +2157,12 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
     {
       return @"";
     }
+  if (XML_ATTRIBUTE_NODE == theNode->type)
+    {
+      xmlNsPtr	ns = ((xmlAttrPtr)theNode)->ns;
+
+      return (NULL == ns) ? @"" : StringFromXMLStringPtr(ns->prefix);
+    }
   if (XML_ELEMENT_NODE != theNode->type)
     {
       return @"";
@@ -2117,7 +2269,7 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
         {
           xmlFree((xmlChar *)ns->prefix);
         }
-      ns->prefix = XMLStringCopy(name);
+      ns->prefix = [name length] > 0 ? XMLStringCopy(name) : NULL;
     }
   else
     {
@@ -2132,7 +2284,15 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
         }
       
       localName = xmlSplitQName2(xmlName, &prefix);
-      if (prefix != NULL)
+      if (prefix != NULL
+        && (xmlStrEqual(prefix, (const xmlChar *)"xmlns")
+            || xmlStrEqual(prefix, (const xmlChar *)"xml")))
+        {
+          xmlNodeSetName(theNode, xmlName);
+          xmlFree(localName);
+          xmlFree(prefix);
+        }
+      else if (prefix != NULL)
         {
           if ((theNode->type == XML_ATTRIBUTE_NODE)
 	    || (theNode->type == XML_ELEMENT_NODE))
@@ -2233,17 +2393,24 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
           RELEASE(theSubNodes);
         }
 
-      if (resolve == NO)
+      if (resolve == YES)
         {
           xmlNodeSetContent(theNode, XMLSTRING(string));
         }
+      else if (theNode->type == XML_ELEMENT_NODE
+        || theNode->type == XML_ATTRIBUTE_NODE)
+        {
+          /* xmlNodeSetContent() parses entity references here. */
+          xmlNodeSetContent(theNode, NULL);
+          if ([string length] > 0)
+            {
+              xmlAddChild(theNode,
+                xmlNewDocText(theNode->doc, XMLSTRING(string)));
+            }
+        }
       else
         {
-          // need to actually resolve entities...
-          // is this the right functionality?? xmlEncodeSpecialChars()
-          xmlChar *newstr = xmlEncodeEntitiesReentrant(theNode->doc, XMLSTRING(string));
-          xmlNodeSetContent(theNode, newstr);
-          xmlMemFree(newstr);
+          xmlNodeSetContent(theNode, XMLSTRING(string));
         }
     }
   ASSIGN(internal->objectValue, string);

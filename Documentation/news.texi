@@ -11,6 +11,15 @@ The currently released version of the library is
 See the @url{ReleaseNotes.html} document for more information.
 @end ifclear
 
+@section Noteworthy changes in version @samp{1.32.0}
+
+@itemize @bullet
+@item This is a major release with some substantial improvements and a host
+of minor fixes and tidyups.  See the ReleaseNotes for more details.
+@end itemize
+
+@ifclear ANNOUNCE-ONLY
+
 @section Noteworthy changes in version @samp{1.31.1}
 
 @itemize @bullet
@@ -19,8 +28,6 @@ the ng runtime and an error in weak reference support when using the gnu
 runtimeR, along with a few other minor fixes and documentation improvements.
 @item The library version changes from 1.31.0 to 1.31.1
 @end itemize
-
-@ifclear ANNOUNCE-ONLY
 
 @section Noteworthy changes in version @samp{1.31.0}
 

@@ -76,6 +76,7 @@
 
 @implementation GSDictionary
 
+static SEL	eqSel;
 static SEL	nxtSel;
 static SEL	objSel;
 
@@ -99,6 +100,7 @@ static SEL	objSel;
 {
   if (self == [GSDictionary class])
     {
+      eqSel = @selector(isEqual:);
       nxtSel = @selector(nextObject);
       objSel = @selector(objectForKey:);
     }
@@ -142,6 +144,61 @@ static SEL	objSel;
 	  node = GSIMapEnumeratorNextNode(&enumerator);
 	}
       GSIMapEndEnumerator(&enumerator);
+    }
+}
+
+- (void) getObjects: (__unsafe_unretained id[])objects
+            andKeys: (__unsafe_unretained id[])keys
+	      count: (NSUInteger)max
+{
+  NSUInteger		i = 0;
+  GSIMapEnumerator_t	enumerator = GSIMapEnumeratorForMap(&map);
+  GSIMapNode		node = GSIMapEnumeratorNextNode(&enumerator);
+
+  if (NULL == objects)
+    {
+      if (NULL == keys)
+	{
+	  return;
+	}
+      while (node && i < max)
+	{
+	  keys[i++] = node->key.obj;
+	  node = GSIMapEnumeratorNextNode(&enumerator);
+	}
+      while (i < max)
+	{
+	  keys[i++] = nil;
+	}
+    }
+  else
+    {
+      if (NULL == keys)
+	{
+	  while (node && i < max)
+	    {
+	      objects[i++] = node->value.obj;
+	      node = GSIMapEnumeratorNextNode(&enumerator);
+	    }
+	  while (i < max)
+	    {
+	      objects[i++] = nil;
+	    }
+	}
+      else
+	{
+	  while (node && i < max)
+	    {
+	      keys[i] = node->key.obj;
+	      objects[i++] = node->value.obj;
+	      node = GSIMapEnumeratorNextNode(&enumerator);
+	    }
+	  while (i < max)
+	    {
+	      keys[i] = nil;
+	      objects[i++] = nil;
+	    }
+	}
     }
 }
 
@@ -306,9 +363,12 @@ static SEL	objSel;
     {
       if (count > 0)
 	{
+	  /* We assume that the other dictionary has optimised lookup so that
+	   * finding an object matching our key is as efficient as possible.
+	   */
+	  IMP			otherObj = [other methodForSelector: objSel];
 	  GSIMapEnumerator_t	enumerator;
 	  GSIMapNode		node;
-	  IMP			otherObj = [other methodForSelector: objSel];
 
 	  enumerator = GSIMapEnumeratorForMap(&map);
 	  while ((node = GSIMapEnumeratorNextNode(&enumerator)) != 0)
@@ -316,7 +376,7 @@ static SEL	objSel;
 	      id o1 = node->value.obj;
 	      id o2 = (*otherObj)(other, objSel, node->key.obj);
 
-	      if (o1 != o2 && [o1 isEqual: o2] == NO)
+	      if (nil == o2 || NO == [o1 isEqual: o2])
 		{
 		  GSIMapEndEnumerator(&enumerator);
 		  return NO;

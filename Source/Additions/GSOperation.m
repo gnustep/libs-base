@@ -22,7 +22,9 @@
    */
 
 #import "common.h"
-#import "Foundation/Foundation.h"
+#import "Foundation/NSException.h"
+#import "Foundation/NSOperation.h"
+#import "GNUstepBase/GSBoxWeak.h"
 #import "GNUstepBase/GSOperation.h"
 #import "GSPrivate.h"
 
@@ -33,6 +35,7 @@
   id	target;
   SEL	selector;
   id	object;
+  id	result;
 }
 @end
 @implementation	GSOp
@@ -40,6 +43,7 @@
 {
   RELEASE(target);
   RELEASE(object);
+  RELEASE(result);
   DEALLOC
 }
 @end
@@ -78,6 +82,7 @@
 - (void) getTarget: (id*)t
           selector: (SEL*)s 
             object: (id*)o 
+            result: (id*)r 
             ofItem: (NSUInteger)i
 {
   GSOp	*op = [_ops objectAtIndex: i];
@@ -94,6 +99,10 @@
     {
       *o = op->object;
     }
+  if (r)
+    {
+      *r = op->result;
+    }
 }
 
 - (id) init
@@ -109,11 +118,10 @@
                    selector: (SEL)aSelector 
                      object: (id)anObject
 {
-  if (nil != (self = [super init]))
+  if (nil != (self = [self init]))
     {
       GSOp	*op = [GSOp new];
 
-      _ops = [[NSMutableArray alloc] initWithCapacity: 4];
       ASSIGN(op->target, aTarget);
       op->selector = aSelector;
       ASSIGN(op->object, anObject);
@@ -121,17 +129,11 @@
       RELEASE(op);
     }
   return self;
-
 }
 
 - (NSUInteger) itemCount
 {
   return [_ops count];
-}
-
-- (NSArray*) items
-{
-  return AUTORELEASE([_ops copy]);
 }
 
 - (void) main
@@ -165,6 +167,7 @@
 	  NS_HANDLER
 	    result = localException;
 	  NS_ENDHANDLER
+	  ASSIGN(op->result, result);
 	}
       if ([del shouldStopOperation: self
 		       afterItemAt: index
@@ -174,7 +177,6 @@
 	}
       index++;
     }
-  [_ops removeAllObjects];
 }
 
 - (void) setObject: (id)o atIndex: (NSUInteger)i
@@ -191,6 +193,13 @@
   op->selector = s;
 }
 
+- (void) setResult: (id)r atIndex: (NSUInteger)i
+{
+  GSOp	*op = [_ops objectAtIndex: i];
+
+  ASSIGN(op->result, r);
+}
+
 - (void) setTarget: (id)t atIndex: (NSUInteger)i
 {
   GSOp	*op = [_ops objectAtIndex: i];
@@ -200,7 +209,7 @@
 
 @end
 
-#if	__APPLE__
+#if defined(__APPLE__)
 
 #import <objc/runtime.h>
 

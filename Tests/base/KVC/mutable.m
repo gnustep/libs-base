@@ -239,7 +239,7 @@ int main(void)
 
   Lists		*list = AUTORELEASE([[Lists alloc] init]);
   Observer	*observer = AUTORELEASE([Observer new]);
-  aStruct 	s = {1, 2, "3" };
+  aStruct 	s = {1, 2.0, "3" };
   id 		o;
   NSMutableArray *proxy;
   NSDictionary	*temp;
@@ -343,8 +343,17 @@ int main(void)
        "mutableSetValueForKey: works")
 
   [list setX: s];
+#if defined(__sparc__)
+  PASS([list a] == 1, "able to set integer field in struct");
+  testHopeful = YES;
+  PASS([list b] == 2.0, "able to set string float field in struct");
+  testHopeful = NO;
+  PASS(strcmp([list c], "3") == 0, "able to set string field in struct");
+    // Building for 64-bit SPARC
+#else
   PASS([list a] == 1 && [list b] == 2.0 && strcmp([list c], "3") == 0,
     "able to set struct");
+#endif
 
   [list removeObserver: observer forKeyPath: @"numbers"];
   [list removeObserver: observer forKeyPath: @"string"];

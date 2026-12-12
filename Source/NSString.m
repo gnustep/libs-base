@@ -281,6 +281,86 @@ uni_isnonsp(unichar u)
   return (*nonBaseImp)(nonBase, cMemberSel, u) ? YES : NO;
 }
 
+/* Grapheme clusters that the non-spacing scan gets wrong (regional indicator
+ * flags, emoji modifiers, zero width joiner sequences) all have a surrogate,
+ * a zero width joiner or a variation selector in or next to the scanned
+ * range, so only those need the Unicode grapheme cluster rules.
+ */
+static inline BOOL
+uni_needsGraphemeRules(unichar u)
+{
+  return ((u >= 0xd800 && u <= 0xdfff) || u == 0x200d
+    || (u >= 0xfe00 && u <= 0xfe0f)) ? YES : NO;
+}
+
+NSRange
+GSPrivateComposedCharacterRange(const unichar *chars, NSUInteger length,
+  NSUInteger anIndex, NSRange scanned)
+{
+#if GS_USE_ICU == 1
+  static gs_mutex_t	breakLock = GS_MUTEX_INIT_STATIC;
+  static UBreakIterator	*characterBreak = NULL;
+  NSUInteger		first;
+  NSUInteger		last;
+  NSUInteger		i;
+  BOOL			needed = NO;
+
+  if (length == 0 || length > INT32_MAX)
+    {
+      return scanned;
+    }
+  first = scanned.location > 0 ? scanned.location - 1 : 0;
+  last = NSMaxRange(scanned) < length ? NSMaxRange(scanned) : length - 1;
+  for (i = first; i <= last; i++)
+    {
+      if (uni_needsGraphemeRules(chars[i]))
+	{
+	  needed = YES;
+	  break;
+	}
+    }
+  if (NO == needed)
+    {
+      return scanned;
+    }
+
+  GS_MUTEX_LOCK(breakLock);
+  {
+    UErrorCode	err = U_ZERO_ERROR;
+
+    if (NULL == characterBreak)
+      {
+	characterBreak = ubrk_open(UBRK_CHARACTER, "", NULL, 0, &err);
+	if (U_FAILURE(err))
+	  {
+	    characterBreak = NULL;
+	  }
+      }
+    if (characterBreak != NULL)
+      {
+	ubrk_setText(characterBreak, chars, (int32_t)length, &err);
+	if (U_SUCCESS(err))
+	  {
+	    int32_t	end = ubrk_following(characterBreak, (int32_t)anIndex);
+	    int32_t	start = UBRK_DONE;
+
+	    if (end != UBRK_DONE)
+	      {
+		start = ubrk_preceding(characterBreak, end);
+	      }
+	    if (start != UBRK_DONE && start <= (int32_t)anIndex
+	      && (int32_t)anIndex < end)
+	      {
+		scanned = NSMakeRange(start, end - start);
+	      }
+	  }
+      }
+  }
+  GS_MUTEX_UNLOCK(breakLock);
+#endif
+  return scanned;
+}
+
 /*
  *	Include sequence handling code with instructions to generate search
  *	and compare functions for NSString objects.
@@ -588,11 +668,17 @@ _GSICUCollatorCreate(NSStringCompareOptions mask, const char *localeCString)
   UErrorCode status = U_ZERO_ERROR;
   UCollator *coll;
 
+  /* The system locale: the root collation, as with no locale at all. */
+  if (localeCString == NULL || strcmp(localeCString, "en_US_POSIX") == 0)
+    {
+      localeCString = "";
+    }
   coll = ucol_open(localeCString, &status);
 
   if (U_SUCCESS(status))
     {
-      if (mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch))
+      if ((mask & NSCaseInsensitiveSearch)
+        && (mask & NSDiacriticInsensitiveSearch))
 	{
 	  ucol_setStrength(coll, UCOL_PRIMARY);
 	}
@@ -870,7 +956,8 @@ GSStringApplyTransliterator(const unichar *src,
 	textLen = srcLen;
 	limit = textLen;
 	err = U_ZERO_ERROR;
-	utrans_transUChars(trans, (UChar *)dst, &textLen, capacity, 0, &limit, &err);
+	utrans_transUChars(trans, (UChar *)dst, &textLen, capacity,
+	  0, &limit, &err);
 	if (err == U_BUFFER_OVERFLOW_ERROR)
 	  {
 	    unichar	*tmp;
@@ -892,7 +979,7 @@ GSStringApplyTransliterator(const unichar *src,
 	  {
 	    if (dstOnStack == NO)
 	      {
-		      free(dst);
+	        free(dst);
 	      }
 	    [NSException raise: NSCharacterConversionException
 			format: @"libicu transliteration failed"];
@@ -903,7 +990,7 @@ GSStringApplyTransliterator(const unichar *src,
     result = [NSString stringWithCharacters: dst length: textLen];
     if (dstOnStack == NO)
       {
-	      free(dst);
+	free(dst);
       }
     return result;
   }
@@ -1886,6 +1973,10 @@ register_printf_atsign ()
    * allocated on the stack.  The GSPrivateFormat function can write into it.
    */
   f = (GSStr)alloca(class_getInstanceSize(GSMutableStringClass));
+  /* Set the initial value of the memory to NULL to avoid object_setClass()
+   * being confused.
+   */
+  *(void**)f = NULL;
   object_setClass(f, GSMutableStringClass);
   f->_zone = NSDefaultMallocZone();
   f->_contents.c = buf;
@@ -3356,7 +3447,8 @@ register_printf_atsign ()
       return result;
     }
 
-  if (locale == nil && (mask & NSNumericSearch) == 0)
+  if (locale == nil
+    && (mask & (NSNumericSearch | NSDiacriticInsensitiveSearch)) == 0)
   {
     return strRangeNsNs(self, aString, mask, searchRange);
   }
@@ -3491,6 +3583,29 @@ register_printf_atsign ()
         break;
     }
 
+#if GS_USE_ICU == 1
+  {
+    NSUInteger	first = start > 0 ? start - 1 : 0;
+    NSUInteger	last = end < length ? end : length - 1;
+    NSUInteger	i;
+
+    for (i = first; i <= last; i++)
+      {
+	if (uni_needsGraphemeRules((*caiImp)(self, caiSel, i)))
+	  {
+	    unichar	*chars;
+	    NSRange	range;
+
+	    chars = NSZoneMalloc(NSDefaultMallocZone(), sizeof(unichar) * length);
+	    [self getCharacters: chars range: NSMakeRange(0, length)];
+	    range = GSPrivateComposedCharacterRange(chars, length, anIndex,
+	      NSMakeRange(start, end-start));
+	    NSZoneFree(NSDefaultMallocZone(), chars);
+	    return range;
+	  }
+      }
+  }
+#endif
   return NSMakeRange(start, end-start);
 }
 
@@ -4744,7 +4859,7 @@ enum GSStringOption {
 {
   const char *ptr = [self UTF8String];
 
-  while (isspace(*ptr))
+  while (isspace(*(const uint8_t*)ptr))
     {
       ptr++;
     }
@@ -4765,7 +4880,7 @@ enum GSStringOption {
 {
   const char *ptr = [self UTF8String];
 
-  while (isspace(*ptr))
+  while (isspace(*(const uint8_t*)ptr))
     {
       ptr++;
     }
@@ -4786,7 +4901,7 @@ enum GSStringOption {
 {
   const char *ptr = [self UTF8String];
 
-  while (isspace(*ptr))
+  while (isspace(*(const uint8_t*)ptr))
     {
       ptr++;
     }
@@ -6576,7 +6691,8 @@ static NSFileManager *fm = nil;
    * comparison.) - so return NULL to indicate that the GNUstep
    * comparison code should be used.
    */
-  if (locale == nil && (mask & NSNumericSearch) == 0)
+  if (locale == nil
+    && (mask & (NSNumericSearch | NSDiacriticInsensitiveSearch)) == 0)
     {
       return strCompNsNs(self, string, mask, compareRange);
     }

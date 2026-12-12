@@ -449,6 +449,11 @@ GSNSErrorFromUnarchiverException(NSException *exception)
   NS_DURING
     {
       u = [[NSKeyedUnarchiver alloc] initForReadingWithData: data];
+      if (u == nil)
+	{
+	  [NSException raise: NSInvalidUnarchiveOperationException
+		      format: @"The data is not a keyed archive"];
+	}
       [u setRequiresSecureCoding: YES];
       u->_allowedClasses = classes;
       o = RETAIN([u decodeObjectForKey: @"root"]);
@@ -854,7 +859,7 @@ GSNSErrorFromUnarchiverException(NSException *exception)
 - (id) decodeObjectOfClasses: (NSSet *)classes forKey: (NSString *)key
 {
   NSSet	*saved = _allowedClasses;
-  id	o;
+  id	o = nil;
 
   /* Restrict the allowed classes for this key's subtree, restoring the
    * enclosing set afterwards (the enforcement itself is in -_decodeObject:
@@ -997,7 +1002,7 @@ GSNSErrorFromUnarchiverException(NSException *exception)
 	{
 	  int		count = atoi(++type);
 
-	  while (isdigit(*type))
+	  while (isdigit(*(const uint8_t*)type))
 	    {
 	      type++;
 	    }

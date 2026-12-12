@@ -117,7 +117,10 @@ GS_EXPORT_CLASS
 
 /**
  * Compares this instance to another <code>NSValue</code>.  For equality,
- * both contents and declared type of the two values must match.
+ * both contents and declared type of the two values must match.<br />
+ * NB. values encapsulating objects are considered eqaul if the addresses
+ * of those objects are identical, they do not send -isEqual: to the
+ * wrapped objects.
  */
 - (BOOL) isEqualToValue: (NSValue*)other;
 #endif	/* GS_API_MACOSX */
@@ -176,8 +179,8 @@ GS_EXPORT_CLASS
 
 #if OS_API_VERSION(MAC_OS_X_VERSION_10_10, GS_API_LATEST)
 /**
- * If receiver was initialized with an <code>NSEdgeInsets</code> value, return it,
- * else raises <code>NSInternalInconsistencyException</code>.
+ * If receiver was initialized with an <code>NSEdgeInsets</code> value,
+ * return it, else raises <code>NSInternalInconsistencyException</code>.
  */
 - (NSEdgeInsets) edgeInsetsValue;
 #endif
@@ -325,7 +328,7 @@ GS_EXPORT_CLASS
  *   <desc>%0.16g</desc>
  * </deflist>
  */
-- (NSString*) descriptionWithLocale: (id)locale;
+- (NSString*) descriptionWithLocale: (id _Nullable)locale;
 
 /**
  * Compares receiver with otherNumber, using C type conversion if necessary,

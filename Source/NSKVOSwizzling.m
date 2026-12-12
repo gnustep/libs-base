@@ -55,7 +55,9 @@
 #import <Foundation/Foundation.h>
 
 #ifdef WIN32
-#define alloca(x) _alloca(x)
+# ifndef	alloca
+#   define alloca(x) _alloca(x)
+# endif
 #endif
 
 #if defined(__OBJC2__) && !defined(NSKVO_FORCE_PORTABLE)
@@ -250,6 +252,7 @@ notifyingVariadicSetImpl(id self, SEL _cmd, ...)
 	default:
 	  NSLog(@"Can't override setter with more than 6"
 	    @" sizeof(long int) stack arguments.");
+	  free(raw);
 	  return;
       }
   }
@@ -516,7 +519,7 @@ KVCSetterForPropertyName(NSObject *self, const char *key)
   buf[0] = 's';
   buf[1] = 'e';
   buf[2] = 't';
-  buf[3] = toupper(key[0]);
+  buf[3] = toupper(((const uint8_t*)key)[0]);
   buf[3 + len] = ':';
   buf[3 + len + 1] = '\0';
   sel = sel_getUid(buf);
@@ -718,7 +721,7 @@ _NSKVOEnsureKeyWillNotify(id object, NSString *key)
     }
 
   rawKey = mutableBufferFromString(key);
-  rawKey[0] = toupper(rawKey[0]);
+  rawKey[0] = toupper(((const uint8_t*)rawKey)[0]);
 
   @synchronized(object)
   {

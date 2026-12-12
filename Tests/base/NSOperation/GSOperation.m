@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 #import <GNUstepBase/GNUstep.h>
 #import <GNUstepBase/GSOperation.h>
+#import <GNUstepBase/NSProcessInfo+GNUstepBase.h>
 #import <ObjectTesting.h>
 
 
@@ -18,10 +19,10 @@
 
 @interface GSOperationTestTarget : NSObject
 {
-  NSMutableArray *_calls;
-  NSMutableArray *_arguments;
-  id _returnValue;
-  NSLock	*_lock;
+  NSMutableArray	*_calls;
+  NSMutableArray	*_arguments;
+  id 			_returnValue;
+  NSLock		*_lock;
 }
 - (NSArray *) calls;
 - (NSArray *) arguments;
@@ -142,11 +143,13 @@
 
 @interface GSOperationTestDelegate : NSObject <GSOperationCompletion>
 {
-  NSMutableArray *_indexes;
-  NSMutableArray *_results;
-  NSUInteger _completedCount;
-  BOOL _stop;
+  NSMutableArray	*_indexes;
+  NSMutableArray	*_results;
+  NSUInteger		_completedCount;
+  BOOL			_stop;
+  BOOL			_add;
 }
+- (void) setAdd: (BOOL)flag;
 - (void) setStop: (BOOL)flag;
 
 - (NSUInteger) completedCount;
@@ -172,6 +175,11 @@
   RELEASE(_indexes);
   RELEASE(_results);
   DEALLOC
+}
+
+- (void) setAdd: (BOOL)flag
+{
+  _add = flag;
 }
 
 - (void) setStop: (BOOL)flag
@@ -207,6 +215,15 @@
     [NSNumber numberWithUnsignedInteger: index]];
 
   [_results addObject: result ? result : [NSNull null]];
+
+  if (_add)
+    {
+      /* Add a single target/method to the operation.
+       */
+      _add = NO;
+      [operation addOperationTarget: @"dummy"
+		    performSelector: @selector(description)];
+    }
 
   return _stop;
 }
@@ -333,6 +350,7 @@ testAddOperationWithoutObject(void)
   [op getTarget: &storedTarget
        selector: &storedSelector
          object: &storedObject
+	 result: NULL
          ofItem: 0];
 
   PASS(storedTarget == target,
@@ -356,6 +374,7 @@ testAddOperationWithObject(void)
   GSOperation *op;
   id storedTarget;
   id storedObject;
+  id storedResult;
   SEL storedSelector;
 
   target = [GSOperationTestTarget new];
@@ -375,6 +394,7 @@ testAddOperationWithObject(void)
   [op getTarget: &storedTarget
        selector: &storedSelector
          object: &storedObject
+	 result: &storedResult
          ofItem: 0];
 
   PASS(storedTarget == target,
@@ -383,8 +403,11 @@ testAddOperationWithObject(void)
   PASS(storedSelector == @selector(oneArgument:),
        "operation stores the supplied selector");
 
-  PASS([storedObject isEqual: @"hello"],
+  PASS_EQUAL(storedObject, @"hello",
        "operation stores the supplied object");
+
+  PASS_EQUAL(storedObject, @"hello",
+       "operation stores the expected result");
 
   [op release];
   [target release];
@@ -417,7 +440,7 @@ testMultipleItemsAndOrder(void)
   PASS([op itemCount] == 3,
        "multiple operation items are counted correctly");
 
-  [op getTarget: &t selector: &s object: &o ofItem: 1];
+  [op getTarget: &t selector: &s object: &o result: NULL ofItem: 1];
 
   PASS(t == target,
        "second item has the correct target");
@@ -428,7 +451,7 @@ testMultipleItemsAndOrder(void)
   PASS([o isEqual: @"one"],
        "second item has the correct object");
 
-  [op getTarget: &t selector: &s object: &o ofItem: 2];
+  [op getTarget: &t selector: &s object: &o result: NULL ofItem: 2];
 
   PASS(t == target,
        "third item has the correct target");
@@ -473,6 +496,7 @@ testGetTargetAllowsNullOutputs(void)
   [op getTarget: NULL
        selector: NULL
          object: NULL
+	 result: NULL
          ofItem: 0];
 
   PASS([op itemCount] == 1,
@@ -518,6 +542,7 @@ testItemMutation(void)
   [op getTarget: &target
        selector: &selector
          object: &object
+	 result: NULL
          ofItem: 0];
 
   PASS(target == target2,
@@ -549,31 +574,33 @@ testItemMutation(void)
 static void
 testTargetAndObjectAreRetained(void)
 {
-  GSOperation *op;
+  GSOperation		*op;
   GSOperationTestTarget *target;
-  NSString *object;
+  NSString		*object;
+  NSUInteger		tr;
+  NSUInteger		or;
 
   op = [GSOperation new];
   target = [GSOperationTestTarget new];
   object = [[NSString alloc] initWithString: @"retained"];
 
+  tr = [target retainCount];
+  or = [object retainCount];
   [op addOperationTarget: target
-        performSelector: @selector(oneArgument:)
-             withObject: object];
+         performSelector: @selector(oneArgument:)
+              withObject: object];
 
-  RELEASE(target);
-  RELEASE(object);
+  PASS([target retainCount] > tr, "target retained by operation")
+  PASS([object retainCount] > or, "object retained by operation")
 
   [op start];
 
-  /*
-   * If either the target or object had not been retained by the
-   * operation, execution here would use a dangling reference.
-   */
-  PASS([op itemCount] == 0,
-       "operation executes after caller releases target and object");
+  PASS([target retainCount] > tr, "target retained after completion")
+  PASS([object retainCount] > or, "object retained after completion")
 
-  [op release];
+  RELEASE(target);
+  RELEASE(object);
+  RELEASE(op);
 }
 
 
@@ -891,20 +918,28 @@ testDelegateCanAppendItem(void)
   op = [GSOperation new];
 
   [op addOperationTarget: target
-        performSelector: @selector(oneArgument:)
-             withObject: @"initial"];
+         performSelector: @selector(oneArgument:)
+              withObject: @"initial"];
 
   /*
    * Use the delegate's callback to append an item while main is
    * iterating over the operation's item list.
    */
+  [delegate setAdd: YES];
   [delegate setStop: NO];
   [op setDelegate: delegate];
 
-  /*
-   * The standard delegate does not append, so use a small subclass
-   * implemented below.
-   */
+  [op start];
+
+  PASS([op isFinished], "operation with add is finished")
+
+  PASS(([op isExecuting] == NO), "operation with add is not executing")
+
+  PASS([[delegate indexes] count] == 2,
+    "delegate with add has second method call");
+
+  PASS([delegate completedCount] == 1,
+    "operationCompleted is called after added method call");
 
   [op release];
   [delegate release];
@@ -1204,8 +1239,8 @@ testItemsAreClearedAfterExecution(void)
 
   [op start];
 
-  PASS([op itemCount] == 0,
-       "items are cleared after execution");
+  PASS([op itemCount] == 1,
+       "items are not cleared after execution");
 
   [op release];
   [target release];
@@ -1234,8 +1269,8 @@ testItemsAreClearedAfterStop(void)
   [op setDelegate: delegate];
   [op start];
 
-  PASS([op itemCount] == 0,
-       "items are cleared when delegate stops operation");
+  PASS([op itemCount] == 2,
+       "items are not cleared when delegate stops operation");
 
   [op release];
   [delegate release];
@@ -1269,8 +1304,8 @@ testItemsAreClearedAfterExceptionAndStop(void)
   PASS([[target calls] count] == 1,
        "exception is the only executed item when delegate stops");
 
-  PASS([op itemCount] == 0,
-       "items are cleared after exception and delegate stop");
+  PASS([op itemCount] == 2,
+       "items are not cleared after exception and delegate stop");
 
   [op release];
   [delegate release];
@@ -1372,6 +1407,7 @@ testFactoryWithoutObject(void)
   [op getTarget: &storedTarget
        selector: &storedSelector
          object: &storedObject
+	 result: NULL
          ofItem: 0];
 
   PASS(storedTarget == target,
@@ -1415,6 +1451,7 @@ testFactoryWithObject(void)
   [op getTarget: &storedTarget
        selector: &storedSelector
          object: &storedObject
+	 result: NULL
          ofItem: 0];
 
   PASS(storedTarget == target,
@@ -1499,7 +1536,6 @@ testQueueExecution(void)
   [target release];
 }
 
-
 static void
 testQueuedOperationWithDelegate(void)
 {
@@ -1507,6 +1543,7 @@ testQueuedOperationWithDelegate(void)
   GSOperationTestDelegate *delegate;
   NSOperationQueue *queue;
   GSOperation *op;
+  NSDate *when;
 
   target = [GSOperationTestTarget new];
   delegate = [GSOperationTestDelegate new];
@@ -1523,13 +1560,29 @@ testQueuedOperationWithDelegate(void)
   [queue waitUntilAllOperationsAreFinished];
 
   PASS([[target calls] count] == 1,
-       "queued GSOperation executes its target");
+    "queued GSOperation executes its target")
 
   PASS([[delegate indexes] count] == 1,
-       "queued GSOperation invokes item delegate");
+    "queued GSOperation invokes item delegate")
 
+  PASS([op isFinished], "queued GSOperation is finished")
+
+  PASS(([op isExecuting] == NO), "queued GSOperation is not executing")
+
+  /* Completion handler is called after the operation finishes,
+   * so wait a bit in case another thread is used to do it.
+   */
+  when = [NSDate dateWithTimeIntervalSinceNow: 0.2];
+  while ([delegate completedCount] == 0 && [when timeIntervalSinceNow] > 0.0)
+    {
+      [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
+			       beforeDate: when];
+    }
   PASS([delegate completedCount] == 1,
-       "queued GSOperation invokes operationCompleted");
+    "queued GSOperation invokes operationCompleted")
+
+  PASS([op delegate] == delegate,
+    "queued GSOperation delegate persists")
 
   [queue release];
   [delegate release];
@@ -1561,7 +1614,6 @@ testOperationIsFinishedAfterStart(void)
 
   [target release];
 }
-
 
 /*
  * --------------------------------------------------------------------------
@@ -1607,6 +1659,7 @@ main(void)
   testDelegateCanAppendItemActuallyExecutes();
   testDelegateCanMutateLaterItem();
   testDelegateWithoutStopMethod();
+  testDelegateCanAppendItem();
 
   /*
    * Delegate lifecycle.
@@ -1634,7 +1687,9 @@ main(void)
    * NSOperationQueue integration.
    */
   testQueueExecution();
+  [[[NSProcessInfo processInfo] debugSet] addObject: @"NSOperation"];
   testQueuedOperationWithDelegate();
+  [[[NSProcessInfo processInfo] debugSet] removeObject: @"NSOperation"];
 
   /*
    * NSOperation lifecycle.

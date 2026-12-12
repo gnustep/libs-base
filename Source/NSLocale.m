@@ -683,6 +683,27 @@ static NSRecursiveLock *classLock = nil;
         (UChar *)buffer, sizeof(buffer)/sizeof(unichar),
         &status);
     }
+  else if ([key isEqualToString: NSLocaleCurrencyCode]
+    || [key isEqualToString: NSLocaleCurrencySymbol])
+    {
+      unichar		code[4];
+      const UChar	*name;
+      UBool		isChoiceFormat = 0;
+
+      if ([value length] != 3)
+        return nil;
+      [value getCharacters: code range: NSMakeRange(0, 3)];
+      code[3] = 0;
+      name = ucurr_getName((const UChar *)code, locale,
+        [key isEqualToString: NSLocaleCurrencyCode]
+        ? UCURR_LONG_NAME : UCURR_SYMBOL_NAME,
+        &isChoiceFormat, &length, &status);
+      /* ICU answers with the code itself for a currency it does not know. */
+      if (U_FAILURE(status) || status == U_USING_DEFAULT_WARNING)
+        return nil;
+      return [NSString stringWithCharacters: (const unichar *)name
+                                     length: (NSUInteger)length];
+    }
   else if ([key isEqualToString: NSLocaleCalendar])
     {
       keyword = ICUCalendarKeyword;

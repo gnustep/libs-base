@@ -1,3 +1,205 @@
+2026-12-09 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Headers/Foundation/NSURLSession.h:
+	Correct the state to be signed or compatibility with OSX and all other
+	state methods.  As suggested by Artyom Shalkhakov 
+	* Headers/Foundation/NSValue.h:
+	Update to say that values wrapping objects are equal if the object
+	addresses are the same.
+	* Source/GSConcreteValueTemplate.m: Change equality/hash for objects.
+	* Source/NSXMLElement.m: Don't send -stringValue to string attributes.
+	OSX compat fixes by Artyom Shalkhakov 
+
+2026-12-04 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/NSUUID.m:
+	* Tests/base/NSUUID/format.m:
+	Fix incorrect versionm information in generated UUID.
+	Reported by github user assimilat
+
+2026-11-30 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/NSMessagePortNameServer.m:
+	* Source/win32/NSMessagePortNameServer.m:
+	Store port names in /tmp hex encoded rather than base64 encoded,
+	since base64 encoding could contain '/' which might cause issues.
+
+2026-11-29 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Documentation/ReleaseNotes.gsdoc:
+	* Documentation/TypesAndConstants.gsdoc:
+	* Documentation/announce.texi:
+	* Documentation/coding-standards.texi:
+	* Documentation/news.texi:
+	* Documentation/readme.texi:
+	* ANNOUNCE:
+	* INSTALL:
+	* NEWS:
+	* Version:
+	Updates for version 1.32.0 release.
+
+2026-11-28 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Headers/Foundation/NSCalendarDate.h:
+	* Headers/Foundation/NSDate.h:
+	* Headers/Foundation/NSDecimalNumber.h:
+	* Headers/Foundation/NSOrderedSet.h:
+	* Headers/Foundation/NSValue.h:
+	* Source/NSOrderedSet.m:
+	Correct types for ordered set locales and make nullability consistent
+
+2026-11-09 Frederik Seiffert <frederik@algoriddim.com>
+
+	Source/NSProcessInfo.m:
+	Implement -[NSProcessInfo systemUptime] using
+	clock_gettime(CLOCK_BOOTTIME).
+	On Android, SELinux denies apps access to /proc/uptime.
+
+2026-11-19 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/GSTLS.m:
+	When debug is turned on for an individual TLS session, write detailed
+	TLS logs of the handshake for that session.
+
+2026-11-15 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Tools/autogsdoc.m:
+	* Tools/default-styles.css:
+	* Documentation/ReleaseNotes.gsdoc:
+	Initial draft of release notes along with monor gsdoc fixes.
+
+2026-11-06 Daniel Boyd <danieljboyd@icloud.com>
+
+	* Source/NSScanner.m (-scanDouble:): Count integer digits beyond the
+	mantissa's limit, so that an integer longer than 18 digits keeps its
+	magnitude.  -[NSString doubleValue] scans with this method.
+	* Tests/base/NSScanner/scanDoubleLong.m: New test.
+
+2026-11-11 Daniel Boyd <danieljboyd@icloud.com>
+
+	* Source/NSArray.m:
+	* Tests/base/NSArray/concurrent_first_use.m:
+	Set NSMutableArrayClass and GSMutableArrayClass in
+	+[NSMutableArray initialize], as NSMutableDictionary, NSMutableSet and
+	NSMutableOrderedSet do for their classes.  They were set only in
+	+[NSArray initialize], which initializes NSMutableArray before it
+	assigns them, so another thread using NSMutableArray for the first time
+	could get nil, or an abstract NSMutableArray, from +alloc.
+
+2026-11-10 Quin Gillespie <trypsynth@gmail.com>
+
+	* configure.ac:
+	* configure:
+	Leave the user domain's header and library directories out of
+	gnustep-base.pc unless gnustep-base is installed into the user domain.
+	The file recorded the home directory of whoever ran configure, such as
+	/home/runneradmin on a CI machine.
+
+2026-11-09 Frederik Seiffert <frederik@algoriddim.com>
+
+	* Headers/Foundation/NSIndexSet.h:
+	* Source/NSIndexSet.m:
+	* Tests/base/NSIndexSet/passingTest.m:
+	* MISSING:
+	Implement -indexPassingTest:, -indexWithOptions:passingTest:,
+	-indexInRange:options:passingTest:, -indexesPassingTest:,
+	-indexesWithOptions:passingTest: and
+	-indexesInRange:options:passingTest:.
+	Fix -enumerateRangesInRange:options:usingBlock: to clip ranges to the
+	requested range and to skip ranges that do not intersect it, and stop
+	-enumerateIndexesInRange:options:usingBlock: from walking indexes
+	outside the requested range.
+
+2026-11-02 Frederik Seiffert <frederik@algoriddim.com>
+
+	* Headers/Foundation/NSProgress.h:
+	* Headers/GNUstepBase/Additions.h:
+	* Headers/GNUstepBase/NSProgress+GNUstepBase.h:
+	* Source/Additions/GNUmakefile:
+	* Source/Additions/NSProgress+GNUstepBase.m:
+	* Source/DocMakefile:
+	* Source/GNUmakefile:
+	* Source/NSProgress.m:
+	* Tests/base/NSProgress/cancellation.m:
+	* Tests/base/NSProgress/currentProgress.m:
+	* Tests/base/NSProgress/delegate.m:
+	* Tests/base/NSProgress/indeterminate.m:
+	* Tests/base/NSProgress/locking.m:
+	* Tests/base/NSProgress/pausing.m:
+	* Tests/base/NSProgress/properties.m:
+	* Tests/base/NSProgress/units.m:
+	Implement pausing and resuming of NSProgress, including the pausable
+	property and handler getters, and match the behaviour of macOS 26.6.2:
+	- Pausing, resuming and cancellation handlers are called
+	asynchronously on every call, and when set while already paused or
+	cancelled.  Children are paused, resumed and cancelled with their
+	parent, in order, until they finish, and children added to a paused or
+	cancelled parent are paused or cancelled.
+	- A progress finishes when its completed unit count reaches its total,
+	and finished is notified both ways.  A child adds its pending unit
+	count whenever it finishes, its fraction counts when it is added, and
+	adding a child that has a parent raises.
+	- -resignCurrent and -performAsCurrentWithPendingUnitCount:usingBlock:
+	complete the pending unit count if no child used it, and the latter
+	makes the receiver current.  -resignCurrent raises if the receiver is
+	not the current progress.  A child created with
+	+progressWithTotalUnitCount:parent:pendingUnitCount: needs no current
+	parent.
+	- Only a progress created with the current progress as its parent
+	becomes an implicit child, not one created with a nil parent or -init.
+	- KVO observers are only notified of changes, in the order of macOS.
+	The file related properties are stored in userInfo, which reflects
+	later changes, can be used from any thread, cannot be changed directly
+	and notifies the localized descriptions.
+	Fix deadlocks between observed progresses used from several threads:
+	never hold the lock that protects the state while calling out,
+	serialize changes and their notifications with a separate lock, and
+	update the parent and children after the outermost change ends.  Do
+	not leave locks held or lose updates of the parent and children when
+	observers raise, and do not divide by a total unit count of 0.
+	Declare -resume and the resuming handler for macOS 10.11 and later.
+	Add -delegate and -setDelegate: with the GSProgressDelegate protocol
+	as a portable alternative to the cancellation, pausing and resuming
+	handlers, implemented in the additions for macOS, and mark the block
+	based methods as non-portable.
+
+2026-11-05 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/GSSocketStream.m:
+	* Source/GSTLS.m:
+	* Source/NSFileHandle.m:
+	* Source/unix/GSRunLoopCtxt.m:
+	* Source/unix/NSStream.m:
+	* Source/win32/NSStream.m:
+	* Tests/base/NSStream/socket.m:
+	* Tests/base/NSURLConnection/addressTLS.m:
+	Implement check for GSTLSServerName erroneously set to an address in
+	the GSTLS session so it deals with all the higher-level code paths.
+	Revert the 'usability' tweak of automatically setting it for streams,
+	so applications need to explicitly set the host name they are opening
+	a TLS stream (or file handle) to.
+	Extend Daniel's testcases to include lower level NSStream tests as
+	well as NSURLConnection/NSURLHandle tests.
+
+2026-11-04 Daniel Boyd <danieljboyd@icloud.com>
+
+	* Source/GSHTTPURLHandle.m:
+	* Source/GSPrivate.h:
+	* Source/GSSocketStream.m:
+	* Source/NSURLProtocol.m:
+	* Tests/base/NSURLConnection/addressTLS.m:
+	* Tests/base/NSURLConnection/addressTLS/:
+	Verify the certificate of an https URL with an address as its host
+	against that address.  Recognise addresses by parsing them rather
+	than by their first character.
+
+2026-10-21 Rupert Daniel <rupert@cancelmonday.com>
+
+	* Source/NSSortDescriptor.m: Copy the comparator block instead of
+	retaining it, so a descriptor created with a stack block does not
+	keep a dangling pointer to the caller's stack frame now that
+	objc_retain() no longer copies stack blocks.
+
 2026-10-07 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Source/Additions/GSMime.m:
@@ -1334,7 +1536,7 @@
 	* configure: regnerate
 	* Headers/GNUstepBase/config.h.in: regenerate
 	* Source/NSPathUtilities.m: Add support for services directory paths
-	and make NSCoreServicesDFirectory use them.
+	and make NSCoreServicesDirectory use them.
 	These have been present in gnustep-make for a long time, but never
 	had an implementation in gnustep-base. 
 

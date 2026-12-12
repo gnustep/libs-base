@@ -99,12 +99,14 @@ createRoutes(Class routeClass, NSURL *baseURL)
   Route *routeOKWithContent;
   Route *routeTmpRedirectToOK;
   Route *routeTmpRelativeRedirectToOK;
+  Route *routeTmpLowercaseRedirectToOK;
   Route *routeSetCookiesOK;
   Route *routeFoldedHeaders;
   Route *routeIncorrectlyFoldedHeaders;
   NSURL *routeOKWithContentURL;
   NSURL *routeTmpRedirectToOKURL;
   NSURL *routeTmpRelativeRedirectToOKURL;
+  NSURL *routeTmpLowercaseRedirectToOKURL;
   NSURL *routeSetCookiesOKURL;
   NSURL *routeFoldedHeadersURL;
   NSURL *routeIncorrectlyFoldedHeadersURL;
@@ -113,6 +115,8 @@ createRoutes(Class routeClass, NSURL *baseURL)
   routeTmpRedirectToOKURL = [NSURL URLWithString:@"/tmpRedirectToOK"];
   routeTmpRelativeRedirectToOKURL =
     [NSURL URLWithString:@"/tmpRelativeRedirectToOK"];
+  routeTmpLowercaseRedirectToOKURL =
+    [NSURL URLWithString:@"/tmpLowercaseRedirectToOK"];
   routeSetCookiesOKURL = [NSURL URLWithString:@"/setCookiesOK"];
   routeFoldedHeadersURL = [NSURL URLWithString:@"/foldedHeaders"];
   routeIncorrectlyFoldedHeadersURL =
@@ -139,6 +143,16 @@ createRoutes(Class routeClass, NSURL *baseURL)
           @"HTTP/1.1 307 Temporary Redirect\r\nLocation: "
           @"contentOK\r\nContent-Length: 0\r\n\r\n")];
 
+  /* Header names are case-insensitive, and HTTP/2 sends them in lower
+   * case. */
+  routeTmpLowercaseRedirectToOK = [routeClass
+    routeWithURL:routeTmpLowercaseRedirectToOKURL
+          method:@"GET"
+        response:asciiData([NSString
+          stringWithFormat:@"HTTP/1.1 307 Temporary Redirect\r\nlocation: "
+                           @"%@\r\nContent-Length: 0\r\n\r\n",
+            [baseURL URLByAppendingPathComponent:@"contentOK"]])];
+
   cookieRoute = [CookieRoute new];
   routeSetCookiesOK = [routeClass
     routeWithURL:routeSetCookiesOKURL
@@ -164,7 +178,8 @@ createRoutes(Class routeClass, NSURL *baseURL)
 
   return [NSArray arrayWithObjects:
     routeOKWithContent, routeTmpRedirectToOK, routeTmpRelativeRedirectToOK,
-    routeSetCookiesOK, routeFoldedHeaders, routeIncorrectlyFoldedHeaders, nil];
+    routeTmpLowercaseRedirectToOK, routeSetCookiesOK, routeFoldedHeaders,
+    routeIncorrectlyFoldedHeaders, nil];
 }
 
 @interface URLManagerCheck : NSObject
@@ -516,6 +531,45 @@ testDownloadTransferWithRedirect(NSURL *baseURL)
                                      delegateQueue:serialDelegateQueue];
 
   task = [session downloadTaskWithURL:contentOKURL];
+  PASS(nil != task, "%s Session created a valid download task", prefix);
+
+  /* Setup Check */
+  check = [URLManagerCheck checkWithPrefix:prefix
+                                   session:session
+                                      task:task];
+  [mgr setCheckTarget:check selector:@selector(checkDownload:)];
+
+  [task resume];
+
+  return mgr;
+}
+
+static URLManager *
+testDownloadTransferWithLowercaseRedirect(NSURL *baseURL)
+{
+  NSURLSession              *session;
+  NSURLSessionConfiguration *configuration;
+  NSURLSessionDownloadTask  *task;
+  URLManager                *mgr;
+  URLManagerCheck           *check;
+  const char                *prefix = "<DownloadTransferWithLowercaseRedirect>";
+
+  NSURL *url;
+
+  /* URL Delegate Setup */
+  mgr = AUTORELEASE([URLManager new]);
+  mgr->numberOfExpectedTasksBeforeCheck = 1;
+  expectedCountOfTasksToComplete += 1;
+
+  /* URL Setup */
+  url = [baseURL URLByAppendingPathComponent:@"tmpLowercaseRedirectToOK"];
+
+  configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
+  session = [NSURLSession sessionWithConfiguration:configuration
+                                          delegate:mgr
+                                     delegateQueue:serialDelegateQueue];
+
+  task = [session downloadTaskWithURL:url];
   PASS(nil != task, "%s Session created a valid download task", prefix);
 
   /* Setup Check */
@@ -1070,6 +1124,7 @@ main(int argc, char *argv[])
 
     // Redirects
     testDownloadTransferWithRedirect(baseURL);
+    testDownloadTransferWithLowercaseRedirect(baseURL);
 #if __has_feature(blocks)
     testDataTransferWithRedirectAndBlock(baseURL);
 #endif

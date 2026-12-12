@@ -59,8 +59,57 @@
 #include <time.h>
 
 #if GS_USE_LIBDISPATCH_RUNLOOP
-#  define RL_INTEGRATE_DISPATCH 1
 #  import "GSDispatch.h"
+
+#pragma GCC diagnostic push
+/* We have no declarations for libdispatch private functions, so we ignore
+ * warnings here, knowing that we are using an undocumented feature which
+ * may go away in later releases (in which case we will use another library)
+ */
+#pragma GCC diagnostic ignored "-Wimplicit-function-declaration"
+
+#if HAVE_DISPATCH_MAIN_QUEUE_DRAIN_NP
+extern void dispatch_main_queue_drain_np();
+#elif HAVE__DISPATCH_MAIN_QUEUE_CALLBACK_4CF
+extern uintptr_t _dispatch_get_main_queue_handle_4CF();
+extern void _dispatch_main_queue_callback_4CF(void *);
+#if     defined(HAVE_SYS_EVENTFD_H)
+#  include <sys/eventfd.h>
+#elif defined(__linux__)
+extern int eventfd_read(int, uint64_t*);
+#endif  // HAVE_SYS_EVENTFD_H
+#endif
+
+void GSPrivateDispatchDrain(void *handle)
+{
+#if HAVE_DISPATCH_MAIN_QUEUE_DRAIN_NP
+  dispatch_main_queue_drain_np();
+#elif HAVE__DISPATCH_MAIN_QUEUE_CALLBACK_4CF
+#if defined(__linux__)
+  uint64_t value;
+  int fd = (int)(intptr_t)handle;
+  int n = eventfd_read(fd, &value);
+  (void) n;
+#endif
+  _dispatch_main_queue_callback_4CF(NULL);
+#else
+#error libdispatch missing main queue callback function
+#endif
+  return;
+}
+
+void * GSPrivateDispatchHandle()
+{
+#if HAVE_DISPATCH_GET_MAIN_QUEUE_HANDLE_NP
+  return (void*)(uintptr_t)dispatch_get_main_queue_handle_np();
+#elif HAVE__DISPATCH_GET_MAIN_QUEUE_HANDLE_4CF
+  return (void*)(uintptr_t)_dispatch_get_main_queue_handle_4CF();
+#else
+#error libdispatch missing main queue handle function
+#endif
+}
+
+#pragma GCC diagnostic pop
 #endif
 
 NSRunLoopMode const NSDefaultRunLoopMode = @"NSDefaultRunLoopMode";
@@ -378,128 +427,32 @@ static inline BOOL timerInvalidated(NSTimer *t)
 
 @end
 
-#ifdef RL_INTEGRATE_DISPATCH
-
-#pragma clang diagnostic push
-/* We have no declarations for libdispatch private functions, so we ignore
- * warnings here, knowing that we are using an undocumented feature which
- * may go away in later releases (in which case we will use another library)
+/* See GSRunLoopCtxt.h
  */
-#pragma clang diagnostic ignored "-Wimplicit-function-declaration"
-
-@interface GSMainQueueDrainer : NSObject <RunLoopEvents>
-+ (void*) mainQueueFileDescriptor;
-@end
-
-#if HAVE_DISPATCH_MAIN_QUEUE_DRAIN_NP
-extern void dispatch_main_queue_drain_np();
-#elif HAVE__DISPATCH_MAIN_QUEUE_CALLBACK_4CF
-extern uintptr_t _dispatch_get_main_queue_handle_4CF();
-extern void _dispatch_main_queue_callback_4CF(void *);
-#if     defined(HAVE_SYS_EVENTFD_H)
-#  include <sys/eventfd.h>
-#elif defined(__linux__)
-extern int eventfd_read(int, uint64_t*);
-#endif  // HAVE_SYS_EVENTFD_H
-#endif
-
-@implementation GSMainQueueDrainer
-+ (void*) mainQueueFileDescriptor
-{
-#if HAVE_DISPATCH_GET_MAIN_QUEUE_HANDLE_NP
-  return (void*)(uintptr_t)dispatch_get_main_queue_handle_np();
-#elif HAVE__DISPATCH_GET_MAIN_QUEUE_HANDLE_4CF
-  return (void*)(uintptr_t)_dispatch_get_main_queue_handle_4CF();
-#else
-#error libdispatch missing main queue handle function
-#endif
-}
-
-- (void) receivedEvent: (void*)data
-		  type: (RunLoopEventType)type
-		 extra: (void*)extra
-	       forMode: (NSString*)mode
-{
-#if HAVE_DISPATCH_MAIN_QUEUE_DRAIN_NP
-  dispatch_main_queue_drain_np();
-#elif HAVE__DISPATCH_MAIN_QUEUE_CALLBACK_4CF
-#if defined(__linux__)
-  uint64_t value;
-  int fd = (int)(intptr_t)data;
-  int n = eventfd_read(fd, &value);
-  (void) n;
-#endif
-  _dispatch_main_queue_callback_4CF(NULL);
-#else
-#error libdispatch missing main queue callback function
-#endif
-}
-@end
-
-#pragma clang diagnostic pop
-
-#endif
-
-
-typedef struct {
-  void                  *sharedContextInfo;
-  uint8_t		modeCount;		/* Number of known modes */
-  uint64_t		commonModeMask;		/* Common modes as mask */
-  NSMapTable		*contextMap;		/* Hash lookup by mode */
-  GSRunLoopCtxt		*contexts[64];		/* Context for each mode */
-  NSThread		*currentThread;		/* Not retained */
-  NSString		*currentMode;		/* Not retained */
-} RunLoopInternal;
-                               
-#define myvars	((RunLoopInternal*)_internal)
+#define myvars	((GSRLInternal*)_internal)
                                               
-typedef struct {
-  NSThread	*thread;
-  NSString	*mode;
-} RunState;
-
-static RunState
-runStart(RunLoopInternal *loop, NSString *mode)
-{
-  RunState	saved = { loop->currentThread, loop->currentMode };
-  NSThread	*thread = GSCurrentThread();
-
-  if (nil == loop->currentThread)
-    {
-      loop->currentThread = thread;
-    }
-  else if (loop->currentThread != thread)
-    {
-      [NSException raise: NSInternalInconsistencyException
-		  format: @"RunLoop used in wrong thread"];
-    }
-  if (nil == mode)
-    {
-      if (nil == (mode = loop->currentMode))
-	{
-	  mode = NSDefaultRunLoopMode;
-	}
-    }
-  loop->currentMode = mode;
-  return saved;
-}
-
-static inline void
-runRestore(RunLoopInternal *loop, RunState *saved)
-{
-  loop->currentThread = saved->thread;
-  loop->currentMode = saved->mode;
-}
-
-/* Get the context for the mode name in the current run loop.
- * Returns nil if it does not exist and was not created.
+/* Get the context for the mode name in the current run loop,
+ * creating it if it if necessary.
+ * Raises an exception if too many modes are created.
  */
 static GSRunLoopCtxt*
-contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
+contextForMode(GSRLInternal *loop, NSString *mode)
 {
   unsigned	limit = (loop->modeCount < 8) ? loop->modeCount : 8;
   unsigned	index;
   GSRunLoopCtxt	*c;
+
+  if (nil == mode)
+    {
+      if (loop->currentContext)
+	{
+	  mode = loop->currentContext->mode;
+	}
+      else
+	{
+	  mode = NSDefaultRunLoopMode;
+	}
+    }
 
   if (limit > 0)
     {
@@ -535,17 +488,24 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 	}
     }
 
-  if (NO == shouldCreate)
-    {
-      return nil;
-    }
   if (loop->modeCount > 63)
     {
       [NSException raise: NSInvalidArgumentException
 		  format: @"Too many nodes added to run loop"];
     }
-  c = [[GSRunLoopCtxt alloc] initWithMode: mode
-				    extra: &loop->sharedContextInfo];
+
+  if ([mode isEqualToString: NSRunLoopCommonModes])
+    {
+      /* This is not a real mode, but a special group mode to which event
+       * sources can be added.  This modes is not runnable.
+       */
+      c = (GSRunLoopCtxt*)[[GSRunLoopCtxt alloc] initWithMode: mode for: loop];
+    }
+  else                                        
+    {
+      c = [[GSRunLoopCtxt alloc] initWithMode: mode for: loop];
+    }
+
   c->modeIndex = loop->modeCount;
   loop->contexts[loop->modeCount] = c;
   loop->modeCount++;
@@ -553,6 +513,72 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
   RELEASE(c);
   return c;
 }
+
+/* Function to handle starting running in a (possibly new) mode.
+ * Raises an exception if the supplied mode is not valid or if the
+ * loop is started in the wrong thread.
+ * Must be matched by a call to runRestore().
+ */
+static GSRunLoopCtxt*
+runStart(GSRLInternal *loop, NSString *mode)
+{
+  GSRunLoopCtxt	*context;
+  NSThread	*thread = GSCurrentThread();
+
+  if (nil == mode)
+    {
+      [NSException raise: NSInvalidArgumentException
+		  format: @"Attempt to run loop with nil mode"];
+    }
+  else if (NO == [mode isKindOfClass: [NSString class]]
+    || [mode isEqualToString: NSRunLoopCommonModes])
+    {
+      [NSException raise: NSInvalidArgumentException
+		  format: @"Attempt to run loop with bad mode - '%@'", mode];
+    }
+
+  if (loop->currentThread)
+    {
+      if (loop->currentThread != thread)
+	{
+	  [NSException raise: NSInternalInconsistencyException
+		      format: @"NSRunLoop used in wrong thread"];
+	}
+    }
+
+  context = contextForMode(loop, mode);
+  if ([context runnable])
+    {
+      loop->savedContext = loop->savedContext;
+      loop->currentContext = context;
+      if (nil == loop->currentThread)
+	{
+	  loop->currentThread = thread;
+  	  loop->threadInfo = GSRunLoopInfoForThread(thread);
+	  loop->isMainThread = [thread isMainThread];
+#if	GS_USE_LIBDISPATCH_RUNLOOP
+	  if (loop->isMainThread)
+	    {
+	      loop->dispatchHandle = GSPrivateDispatchHandle();
+	    }
+#endif
+	}
+    }
+  else
+    {
+      context = nil;
+    }
+
+  return context;
+}
+
+static inline void
+runRestore(GSRLInternal *loop)
+{
+  loop->currentContext = loop->savedContext;
+  loop->savedContext = nil;
+}
+
 
 @interface NSRunLoop (Private)
 
@@ -579,7 +605,7 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
   GSIArray	watchers;
   unsigned	i;
 
-  context = contextForMode(myvars, mode, YES);
+  context = contextForMode(myvars, mode);
   watchers = context->watchers;
   GSIArrayAddItem(watchers, (GSIArrayItem)((id)item));
   i = GSIArrayCount(watchers);
@@ -665,7 +691,7 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 
 /**
  * Locates a runloop watcher matching the specified data and type in this
- * runloop.  If the mode is nil, either the currentMode is used (if the
+ * runloop.  If the mode is nil, either the current mode is used (if the
  * loop is running) or NSDefaultRunLoopMode is used.
  */
 - (GSRunLoopWatcher*) _getWatcher: (void*)data
@@ -683,7 +709,7 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 	}
     }
 
-  context = contextForMode(myvars, mode, NO);
+  context = contextForMode(myvars, mode);
   if (context != nil)
     {
       GSIArray	watchers = context->watchers;
@@ -705,7 +731,7 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 
 /* Just for debugging ... get at internals
  */
-- (RunLoopInternal*) internal
+- (GSRLInternal*) internal
 {
   return myvars;
 }
@@ -718,19 +744,21 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 
       _contextStack = [NSMutableArray new];
       _timedPerformers = [[NSMutableArray alloc] initWithCapacity: 8];
-      _internal = (RunLoopInternal*)NSZoneCalloc(z, 1, sizeof(RunLoopInternal));
+      _internal = (GSRLInternal*)NSZoneCalloc(z, 1, sizeof(GSRLInternal));
       myvars->contextMap = NSCreateMapTable(
 	NSNonRetainedObjectMapKeyCallBacks, NSObjectMapValueCallBacks, 0);
-      // The first mode must be NSDefaultRunLoopMode
-      contextForMode(myvars, NSDefaultRunLoopMode, YES);
+      // The first mode (index 0, bitmask 1) must be NSDefaultRunLoopMode
+      contextForMode(myvars, NSDefaultRunLoopMode);
       myvars->commonModeMask |= UINT64_C(1);
+      // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
+      contextForMode(myvars, NSRunLoopCommonModes);
     }
   return self;
 }
 
 /**
  * Removes a runloop watcher matching the specified data and type in this
- * runloop.  If the mode is nil, either the currentMode is used (if the
+ * runloop.  If the mode is nil, either the current mode is used (if the
  * loop is running) or NSDefaultRunLoopMode is used.
  */
 - (void) _removeWatcher: (void*)data
@@ -748,7 +776,7 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 	}
     }
 
-  context = contextForMode(myvars, mode, NO);
+  context = contextForMode(myvars, mode);
   if (context != nil)
     {
       GSIArray	watchers = context->watchers;
@@ -772,6 +800,20 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
 
 
 @implementation NSRunLoop(GNUstepExtensions)
+
+- (void) addCommonMode: (NSString*)mode
+{
+  GSRunLoopCtxt	*context;
+
+  context = contextForMode(myvars, mode);
+  /* NB. a mode can be added to the common group only if it is runnable.
+   * This prevents the common group itself being added (which would be bad).
+   */
+  if ([context runnable])
+    {
+      myvars->commonModeMask |= (UINT64_C(1) << context->modeIndex);
+    }
+}
 
 - (void) addEvent: (void*)data
              type: (RunLoopEventType)type
@@ -811,6 +853,49 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
     }
 }
 
+- (NSArray*) allModes
+{
+  NSString	*modes[64];
+  NSUInteger	i;
+
+  modes[0] = NSDefaultRunLoopMode;
+  /* Start at 2, skipping the common modes group at 1
+   */
+  for (i = 2; i < myvars->modeCount; i++)
+    {
+      modes[i-1] = myvars->contexts[i]->mode;
+    }
+  return [NSArray arrayWithObjects: modes count: i - 1];
+}
+
+- (CFRunLoopRef) getCFRunLoop
+{
+  return (CFRunLoopRef)self;
+}
+
+void      
+CFRunLoopAddCommonMode(CFRunLoopRef loop, CFStringRef mode)
+{
+  [(NSRunLoop*)loop addCommonMode: (NSString*)mode];
+}
+
+CFArrayRef
+CFRunLoopCopyAllModes(CFRunLoopRef loop)
+{
+  return (CFArrayRef)[[(NSRunLoop*)loop allModes] copy];
+}
+
+CFStringRef
+CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
+{
+  return (CFStringRef)[[(NSRunLoop*)loop currentMode] copy];
+}
+
+- (BOOL) isWaiting
+{
+  return myvars->isWaiting;
+}
+
 - (void) removeEvent: (void*)data
                 type: (RunLoopEventType)type
              forMode: (NSString*)mode
@@ -848,6 +933,33 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
     }
 }
 
+- (void) stop
+{
+  myvars->isStopped = YES;
+  if (myvars->isWaiting)
+    {
+      [self wake];
+    }
+}
+
+- (void) wake
+{
+  [myvars->threadInfo wakeFor: nil];
+}
+@end
+
+@implementation	NSRunLoop (modes)
+- (BOOL) _currentModeIsCommon
+{
+  GSRunLoopCtxt	*context;
+
+  context = contextForMode(myvars, [self currentMode]);
+  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
+    {
+      return YES;
+    }
+  return NO;
+}
 @end
 
 /**
@@ -880,31 +992,25 @@ contextForMode(RunLoopInternal *loop, NSString *mode, BOOL shouldCreate)
     }
 }
 
-/* Declare the drainer at file scope so that the clang analyzer will not
- * report it as leaked.
- */
-#ifdef RL_INTEGRATE_DISPATCH
-static GSMainQueueDrainer 	*drainer = nil;
-#endif
-
 + (NSRunLoop*) _runLoopForThread: (NSThread*) aThread
 {
   GSRunLoopThreadInfo	*info = GSRunLoopInfoForThread(aThread);
-  NSRunLoop             *current = info->loop;
+  NSRunLoop             *loop = info->loop;
 
-  if (nil == current)
+  if (nil == loop)
     {
       NSThread	*t = GSCurrentThread();
 
-      current = info->loop = [[self alloc] _init];
+      loop = info->loop = [[self alloc] _init];
 
       /* The loop must only be used by the specified thread.
        */
-      ((RunLoopInternal*)current->_internal)->currentThread = aThread;
+      ((GSRLInternal*)loop->_internal)->currentThread = aThread;
+      ((GSRLInternal*)loop->_internal)->threadInfo = info;
 
       /* If this is the main thread, set up a housekeeping timer.
        */
-      if (nil != current && [t isMainThread] == YES)
+      if (nil != loop && [t isMainThread] == YES)
         {
           NSAutoreleasePool		*arp = [NSAutoreleasePool new];
           NSNotificationCenter	        *ctr;
@@ -913,6 +1019,11 @@ static GSMainQueueDrainer 	*drainer = nil;
           NSTimer                       *timer;
           SEL			        sel;
 
+	  ((GSRLInternal*)loop->_internal)->isMainThread = YES;
+#if	GS_USE_LIBDISPATCH_RUNLOOP
+	  ((GSRLInternal*)loop->_internal)->dispatchHandle
+	    = GSPrivateDispatchHandle();
+#endif
           ctr = [NSNotificationCenter defaultCenter];
           not = [NSNotification notificationWithName: @"GSHousekeeping"
                                               object: nil
@@ -931,31 +1042,12 @@ static GSMainQueueDrainer 	*drainer = nil;
                                            selector: NULL
                                            userInfo: nil
                                             repeats: YES];
-          [current addTimer: timer forMode: NSDefaultRunLoopMode];
+          [loop addTimer: timer forMode: NSDefaultRunLoopMode];
 	  RELEASE(timer);	// Retained in run loop until invalidated
-
-          #ifdef RL_INTEGRATE_DISPATCH
-	  if (nil == drainer)
-	    {
-	      /* We leak the queue drainer, because it's integral part of RL
-	       * operations
-	       */
-	      drainer = [GSMainQueueDrainer new];
-	    }
-          [current addEvent: [GSMainQueueDrainer mainQueueFileDescriptor]
-#ifdef _WIN32
-                       type: ET_HANDLE
-#else
-                       type: ET_RDESC
-#endif
-                    watcher: drainer
-                    forMode: NSDefaultRunLoopMode];
-
-          #endif
           [arp drain];
         }
     }
-  return current;
+  return loop;
 }
 
 + (NSRunLoop*) currentRunLoop
@@ -996,7 +1088,11 @@ static GSMainQueueDrainer 	*drainer = nil;
  */
 - (NSString*) currentMode
 {
-  return myvars->currentMode;
+  if (myvars->currentContext)
+    {
+      return myvars->currentContext->mode;
+    }
+  return nil;
 }
 
 
@@ -1034,7 +1130,7 @@ static GSMainQueueDrainer 	*drainer = nil;
 		  format: @"[%@-%@] not a valid mode",
 	NSStringFromClass([self class]), NSStringFromSelector(_cmd)];
     }
-  context = contextForMode(myvars, mode, YES);
+  context = contextForMode(myvars, mode);
 
   NSDebugMLLog(@"NSRunLoop", @"add timer for %f in %@",
     [[timer fireDate] timeIntervalSinceReferenceDate], mode);
@@ -1134,8 +1230,8 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 
 - (NSDate*) _limitDateForContext: (GSRunLoopCtxt *)context
 {
+  CREATE_AUTORELEASE_POOL(arp);
   NSDate		*when = nil;
-  NSAutoreleasePool     *arp = [NSAutoreleasePool new];
   uint64_t		contextModeMask = ~(UINT64_C(1)<<context->modeIndex);
   GSMinHeap		*timerHeap;
   NSTimeInterval	now;
@@ -1187,7 +1283,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 		  [c->timerHeap removeObjectIdenticalTo: timer];
 		}
 	      [timer fire];
-	      GSPrivateNotifyASAP(myvars->currentMode);
+	      GSPrivateNotifyASAP(context->mode);
 	      IF_NO_ARC([arp emptyPool];)
 	      if (updateTimer(timer, d, now) == YES)
 		{
@@ -1226,7 +1322,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	}
     }
 
-  [arp drain];
+  DESTROY(arp);
 
   /* The earliest date of a valid timeout is retained in 'when'
    * and used as our limit date.
@@ -1255,6 +1351,23 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
         }
     }
 
+  /* If we are running one of the common run loop modes we check for
+   * timers in the common modes group, and we use the earlier limit
+   * date of the group and the individual mode.
+   */
+  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
+    {
+      GSRunLoopCtxt	*common = myvars->contexts[1];
+      NSDate		*alt = [self _limitDateForContext: common];
+
+      if (alt)
+	{
+	  if (nil == when || [alt earlierDate: when] == alt)
+	    {
+	      when = alt;
+	    }
+	}
+    }
   return when;
 }
 
@@ -1268,12 +1381,10 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
  */
 - (NSDate*) limitDateForMode: (NSString*)mode
 {
-  RunState		saved = runStart(myvars, mode);
-  GSRunLoopCtxt		*context;
+  GSRunLoopCtxt		*context = runStart(myvars, mode);
   NSDate		*when = nil;
 
-  context = contextForMode(myvars, mode, NO);
-  if (context != nil)
+  if (context)
     {
       NS_DURING
 	{
@@ -1281,15 +1392,15 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	}
       NS_HANDLER
 	{
-	  runRestore(myvars, &saved);
+	  runRestore(myvars);
 	  [localException raise];
 	}
       NS_ENDHANDLER
 
       NSDebugMLLog(@"NSRunLoop", @"limit date %f in %@",
 	nil == when ? 0.0 : [when timeIntervalSinceReferenceDate], mode);
+      runRestore(myvars);
     }
-  runRestore(myvars, &saved);
   return when;
 }
 
@@ -1305,146 +1416,157 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 - (void) acceptInputForMode: (NSString*)mode
 		 beforeDate: (NSDate*)limit_date
 {
-  GSRunLoopCtxt		*context;
+  CREATE_AUTORELEASE_POOL(arp);
+  GSRunLoopCtxt		*context = runStart(myvars, mode);
+  NSTimeInterval	start = 0;
   NSTimeInterval	ti = 0;
-  int			timeout_ms;
-  RunState		saved = runStart(myvars, mode);
-  NSAutoreleasePool	*arp = [NSAutoreleasePool new];
+  int64_t		timeout_us;
+  BOOL          	debug;
 
-  NSAssert(mode, NSInvalidArgumentException);
-  if (mode == nil)
-    {
-      mode = NSDefaultRunLoopMode;
-    }
-  context = contextForMode(myvars, mode, NO);
   if (nil == context)
     {
+      RELEASE(arp);
       return;
     }
-  myvars->currentMode = mode;
 
+  debug = GSDebugSet(@"NSRunLoop");
+  if (debug)
+    {
+      NSLog(@"-[%s %s] entered in %@.\n",
+	class_getName(object_getClass(self)), sel_getName(_cmd), mode);
+      start = [NSDate timeIntervalSinceReferenceDate];
+    }
+
+  [myvars->threadInfo fire];
   [self _checkPerformers: context];
 
   NS_DURING
     {
-      BOOL      done = NO;
       NSDate    *when;
 
-      while (NO == done)
-        {
-          [arp emptyPool];
-          when = [self _limitDateForContext: context];
-          if (nil == when)
-            {
-              NSDebugMLLog(@"NSRunLoop",
-                @"no inputs or timers in mode %@", mode);
-              GSPrivateNotifyASAP(myvars->currentMode);
-              GSPrivateNotifyIdle(myvars->currentMode);
-              /* Pause until the limit date or until we might have
-               * a method to perform in this thread.
-               */
-              [GSRunLoopCtxt awakenedBefore: nil];
-              [self _checkPerformers: context];
-              GSPrivateNotifyASAP(myvars->currentMode);
-              [_contextStack removeObjectIdenticalTo: context];
-	      runRestore(myvars, &saved);
-              [arp drain];
-              NS_VOIDRETURN;
-            }
-          else
-            {
-              if (nil == limit_date)
-                {
-                  when = nil;
-                }
-              else
-                {
-                  when = [when earlierDate: limit_date];
-                }
-            }
-
-          /* Find out how much time we should wait, and set SELECT_TIMEOUT. */
-          if (nil == when || (ti = [when timeIntervalSinceNow]) <= 0.0)
-            {
-              /* Don't wait at all. */
-              timeout_ms = 0;
-            }
-          else
-            {
-              /* Wait until the LIMIT_DATE. */
-              if (ti >= INT_MAX / 1000.0)
-                {
-                  timeout_ms = INT_MAX;	// Far future.
-                }
-              else
-                {
-                  timeout_ms = (int)ceil(ti * 1000.0);
-                }
-            }
-
-          NSDebugMLLog(@"NSRunLoop",
-            @"accept I/P before %d millisec from now in %@",
-            timeout_ms, mode);
-
-	  if ([_contextStack indexOfObjectIdenticalTo: context] == NSNotFound)
-	    {
-	      [_contextStack addObject: context];
-	    }
-          done = [context pollUntil: timeout_ms within: _contextStack];
-          if (NO == done)
-            {
-              GSPrivateNotifyIdle(myvars->currentMode);
-              if (nil == limit_date || [limit_date timeIntervalSinceNow] <= 0.0)
-                {
-                  done = YES;
-                }
-            }
-          [self _checkPerformers: context];
-          GSPrivateNotifyASAP(myvars->currentMode);
-          [context endPoll];
-
-	  /* Once a poll has been completed on a context, we can remove that
-	   * context from the stack even if it is actually polling at an outer
-	   * level of re-entrancy ... since the poll we have just done will
-	   * have handled any events that the outer levels would have wanted
-	   * to handle, and the polling for this context will be marked as
-	   * ended.
+      when = [self _limitDateForContext: context];
+      if (nil == when)
+	{
+	  NSDebugMLLog(@"NSRunLoop",
+	    @"no inputs or timers in mode %@", mode);
+#if 0
+	  GSPrivateNotifyASAP(context->mode);
+	  GSPrivateNotifyIdle(context->mode);
+	  /* Pause until the limit date or until we might have
+	   * a method to perform in this thread.
 	   */
+	  [GSRunLoopCtxt awakenedBefore: nil];
+	  [myvars->threadInfo fire];
+	  [self _checkPerformers: context];
+	  GSPrivateNotifyASAP(context->mode);
 	  [_contextStack removeObjectIdenticalTo: context];
-        }
+	  runRestore(myvars);
+	  [arp drain];
+	  NS_VOIDRETURN;
+#endif
+	}
+      else
+	{
+	  if (nil == limit_date)
+	    {
+	      when = nil;
+	    }
+	  else
+	    {
+	      when = [when earlierDate: limit_date];
+	    }
+	}
 
-      runRestore(myvars, &saved);
+      /* Find out how much time we should wait, and set SELECT_TIMEOUT. */
+      if (nil == when || (ti = [when timeIntervalSinceNow]) <= 0.0)
+	{
+	  /* Don't wait at all. */
+	  timeout_us = 0;
+	}
+      else
+	{
+	  /* Wait until the LIMIT_DATE. */
+	  if (ti >= INT64_MAX / 1000000)
+	    {
+	      timeout_us = INT64_MAX;	// Far future.
+	    }
+	  else
+	    {
+	      timeout_us = (int64_t)ceil(ti * 1000000.0);
+	    }
+	}
+
+      if (debug)
+	{
+	  NSLog(@"-[%s %s] accept I/P before %"PRId64" microsec from now in %@",
+	    class_getName(object_getClass(self)), sel_getName(_cmd),
+	    timeout_us, mode);
+	}
+
+      if ([_contextStack indexOfObjectIdenticalTo: context] == NSNotFound)
+	{
+	  [_contextStack addObject: context];
+	}
+      if (NO == [context pollUntil: timeout_us within: _contextStack])
+	{
+	  GSPrivateNotifyIdle(context->mode);
+	}
+      [myvars->threadInfo fire];
+      [self _checkPerformers: context];
+      GSPrivateNotifyASAP(context->mode);
+      [context endPoll];
+
+      /* Once a poll has been completed on a context, we can remove that
+       * context from the stack even if it is actually polling at an outer
+       * level of re-entrancy ... since the poll we have just done will
+       * have handled any events that the outer levels would have wanted
+       * to handle, and the polling for this context will be marked as
+       * ended.
+       */
+      [_contextStack removeObjectIdenticalTo: context];
+
+      /* See if any timers should have fired while we were accepting input.
+       */
+      [self _limitDateForContext: context];
+      runRestore(myvars);
     }
   NS_HANDLER
     {
-      runRestore(myvars, &saved);
+      runRestore(myvars);
       [context endPoll];
       [_contextStack removeObjectIdenticalTo: context];
       [localException raise];
     }
   NS_ENDHANDLER
-  NSDebugMLLog(@"NSRunLoop", @"accept I/P completed in %@", mode);
-  [arp drain];
+
+  if (debug)
+    {
+      NSTimeInterval	end = [NSDate timeIntervalSinceReferenceDate];
+
+      NSLog(@"-[%s %s] completed duration %fs.\n",
+	class_getName(object_getClass(self)), sel_getName(_cmd),
+	end - start);
+    }
+  
+  RELEASE(arp);
 }
 
 - (BOOL) runMode: (NSString*)mode beforeDate: (NSDate*)date
 {
-  NSAutoreleasePool	*arp = [NSAutoreleasePool new];
-  RunState		saved = runStart(myvars, mode);
-  GSRunLoopCtxt		*context;
+  CREATE_AUTORELEASE_POOL(arp);
+  GSRunLoopCtxt		*context = runStart(myvars, mode);
   NSDate		*d;
 
-  NSAssert(mode != nil, NSInvalidArgumentException);
+  if (nil == context)
+    {
+      RELEASE(arp);
+      return NO;
+    }
 
   /* Process any pending notifications.
    */
   GSPrivateNotifyASAP(mode);
-
-  /* And process any performers scheduled in the loop (eg something from
-   * another thread.
-   */
-  myvars->currentMode = mode;
-  context = contextForMode(myvars, mode, NO);
+  [myvars->threadInfo fire];
   [self _checkPerformers: context];
 
   /* Find out how long we can wait before first limit date.
@@ -1453,8 +1575,8 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   d = [self limitDateForMode: mode];
   if (nil == d)
     {
-      runRestore(myvars, &saved);
-      [arp drain];
+      runRestore(myvars);
+      RELEASE(arp);
       return NO;
     }
 
@@ -1474,43 +1596,85 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
       RELEASE(d);
     }
 
-  runRestore(myvars, &saved);
-  [arp drain];
+  runRestore(myvars);
+  RELEASE(arp);
   return YES;
 }
 
-/**
- * Runs the loop in <code>NSDefaultRunLoopMode</code> by repeated calls to
- * -runMode:beforeDate: while there are still input sources.  Exits when no
- * more input sources remain.
- */
 - (void) run
 {
   [self runUntilDate: theFuture];
 }
 
-/**
- * Runs the loop in <code>NSDefaultRunLoopMode</code> by repeated calls to
- * -runMode:beforeDate: while there are still input sources.  Exits when no
- * more input sources remain, or date is reached, whichever occurs first.
- */
 - (void) runUntilDate: (NSDate*)date
 {
-  BOOL		mayDoMore = YES;
-
   /* Positive values are in the future. */
-  while (YES == mayDoMore)
+  while (NO == myvars->isStopped)
     {
+      BOOL	mayDoMore;
+
       mayDoMore = [self runMode: NSDefaultRunLoopMode beforeDate: date];
       if (nil == date || [date timeIntervalSinceNow] <= 0.0)
         {
           mayDoMore = NO;
         }
+      if (NO == mayDoMore)
+	{
+	  break;
+	}
     }
+  myvars->isStopped = NO;
 }
 
 @end
 
+/* For internal use by base library.
+ */
+@implementation	NSRunLoop (Internal)
++ (NSString*) nameOfEventType: (RunLoopEventType)type
+{
+  NSString	*t;
+
+#if	defined(_WIN32)
+  if (type == ET_HANDLE) t = @"winhandle";
+#else
+  if (type == ET_RDESC) t = @"rdesc";
+  else if (type == ET_WDESC) t = @"wdesc";
+  else if (type == ET_EDESC) t = @"edesc";
+#endif
+  else if (type == ET_RPORT) t = @"rport";
+  else t = @"unknown";
+
+  return t;
+}
+
+/* Called when the fire date of a scheduled timer changes, to move the
+ * timer to its new position in the heap of each mode it is scheduled in.
+ * Run loops are not thread-safe, so this only acts on the run loop of the
+ * current thread; this also avoids using the timer's (unretained) loop
+ * pointer, which may be stale.
+ */
++ (void) _repositionTimer: (NSTimer*)timer
+{
+  NSRunLoop	*loop = GSRunLoopInfoForThread(nil)->loop;
+  GSRLInternal	*vars;
+  uint64_t	mask;
+
+  if (nil == loop || (const void*)loop != timer->_loop)
+    {
+      return;
+    }
+  vars = (GSRLInternal*)loop->_internal;
+  mask = timer->_modeMask;
+  while (mask)
+    {
+      int		modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
+      GSRunLoopCtxt	*c = vars->contexts[modeIndex];
+
+      [c->timerHeap repositionObject: timer];
+    }
+}
+@end
 
 
 /**
@@ -1649,7 +1813,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  GSRunLoopCtxt	*context;
 	  GSIArray	performers;
 
-	  context = contextForMode(myvars, mode, YES);
+	  context = contextForMode(myvars, mode);
 	  performers = context->performers;
 
 	  end = GSIArrayCount(performers);

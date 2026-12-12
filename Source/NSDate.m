@@ -94,7 +94,8 @@ static id _distantFuture = nil;
  *
  * Sign and mantissa are not touched. The exponent is compressed.
  * Compression:
- * 1. Take the 11-bit unsigned exponent and sign-extend it to a 64-bit signed integer.
+ * 1. Take the 11-bit unsigned exponent and sign-extend it to a
+ *   64-bit signed integer.
  * 2. Subtract a new secondary bias of 0x3EF from the exponent.
  * 3. Truncate the result to a 7-bit signed integer.
  *
@@ -141,24 +142,37 @@ static id _distantFuture = nil;
 union CompressedDouble {
   uintptr_t data;
   struct {
-    uintptr_t tag : 3; // placeholder for tag bits
-    uintptr_t fraction : 52;
-    intptr_t exponent : 8;  // signed!
-    uintptr_t sign : 1;
+#if	GS_WORDS_BIGENDIAN
+    uintptr_t	sign : 1;
+    intptr_t	exponent : 8;	// signed!
+    uintptr_t	fraction : 52;
+    uintptr_t	tag : 3;	// placeholder for tag bits
+#else
+    uintptr_t	tag : 3;	// placeholder for tag bits
+    uintptr_t	fraction : 52;
+    intptr_t	exponent : 8;	// signed!
+    uintptr_t	sign : 1;
+#endif
   };
 };
 
 union DoubleBits {
   double val;
   struct {
-    uintptr_t fraction : 52;
-    uintptr_t exponent : 11;
-    uintptr_t sign : 1;
+#if	GS_WORDS_BIGENDIAN
+    uintptr_t	sign : 1;
+    uintptr_t	exponent : 11;
+    uintptr_t	fraction : 52;
+#else
+    uintptr_t	fraction : 52;
+    uintptr_t	exponent : 11;
+    uintptr_t	sign : 1;
+#endif
   };
 };
 
 static __attribute__((always_inline)) uintptr_t
-  compressTimeInterval(NSTimeInterval interval)
+compressTimeInterval(NSTimeInterval interval)
 {
   union CompressedDouble c;
   union DoubleBits db;
@@ -180,7 +194,7 @@ static __attribute__((always_inline)) uintptr_t
 }
 
 static __attribute__((always_inline)) NSTimeInterval
-  decompressTimeInterval(uintptr_t compressed)
+decompressTimeInterval(uintptr_t compressed)
 {
   union CompressedDouble c;
   union DoubleBits d;
@@ -200,12 +214,15 @@ static __attribute__((always_inline)) NSTimeInterval
   return d.val;
 }
 
-static __attribute__((always_inline)) BOOL isSmallDate(id obj) {
+static __attribute__((always_inline)) BOOL
+isSmallDate(id obj)
+{
   // Do a fast check if the object is also a small date.
   // libobjc2 guarantees that the classes are 16-byte (word) aligned.
   #pragma clang diagnostic push
   #pragma clang diagnostic ignored "-Wdeprecated-objc-pointer-introspection"
-  return !!((uintptr_t)obj & SMALL_DATE_MASK);
+  return (((uintptr_t)obj & OBJC_SMALL_OBJECT_MASK) == SMALL_DATE_MASK)
+    ? YES : NO;
   #pragma clang diagnostic pop
 }
 
@@ -794,7 +811,7 @@ otherTime(NSDate* other)
 }
 
 + (instancetype) dateWithNaturalLanguageString: (NSString*)string
-                                        locale: (NSDictionary*)locale
+                                        locale: (id)locale
 {
   NSCharacterSet	*ws;
   NSCharacterSet	*digits;
@@ -1641,7 +1658,7 @@ otherTime(NSDate* other)
 
 - (NSString*) descriptionWithCalendarFormat: (NSString*)format
 				   timeZone: (NSTimeZone*)aTimeZone
-				     locale: (NSDictionary*)l
+				     locale: (id)l
 {
   // Easiest to just have NSCalendarDate do the work for us
   NSString *s;

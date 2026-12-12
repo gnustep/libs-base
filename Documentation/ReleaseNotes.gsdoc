@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.1//EN" "http://www.gnustep.org/gsdoc-1_0_1.dtd">
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.1//EN" "https://www.gnustep.org/gsdoc-1_0_1.dtd">
 <!--
 Copying and distribution of this file, with or without modification,
 are permitted in any medium without royalty provided the copyright
@@ -10,13 +10,13 @@ notice and this notice are preserved.
     <title>GNUstep Base Release Notes</title>
     <author name="Adam Fedor">
       <email address="fedor@gnu.org"/>
-      <url url="http://www.gnustep.org/developers/whoiswho.html"/>
+      <url url="https://www.gnustep.org/developers/whoiswho.html"/>
     </author>
     <author name="Richard Frith-Macdonald">
       <email address="rfm@gnu.org"/>
-      <url url="http://www.gnustep.org/developers/whoiswho.html"/>
+      <url url="https://www.gnustep.org/developers/whoiswho.html"/>
     </author>
-    <copy>2005-2023 Free Software Foundation, Inc.</copy>
+    <copy>2005-2026 Free Software Foundation, Inc.</copy>
   </head>
   <body>
     <chapter>
@@ -28,8 +28,480 @@ notice and this notice are preserved.
       </p>
 
       <section>
+	<heading>Version 1.32.0</heading>
+        <p>
+          <strong>NSObjectScripting:</strong>
+          Replaced the erroneous empty NSObjectScripting class with Cocoa's
+          NSScripting category on NSObject and its method declarations.
+          The methods remain unimplemented and raise exceptions unless
+          overridden. Code using the former placeholder class must use
+          NSObject instead and be rebuilt.
+        </p>
+
+        <p>
+          <strong>NSArray and NSMutableArray:</strong>
+          Corrected class initialization ordering to ensure that
+          NSMutableArrayClass and GSMutableArrayClass are set
+          during NSMutableArray initialization. This prevents
+          concurrent first use from returning nil or an abstract
+          NSMutableArray instance.<br />
+	  Additional improvements were made to array initialisation
+	  and dictionary/collection performance.
+        </p>
+
+        <p>
+          <strong>NSAutoreleasePool:</strong>
+          Improved thread-exit cleanup by explicitly passing
+          thread autorelease variables to cleanup routines,
+          allowing correct cleanup even when thread-local
+          storage is no longer accessible.
+        </p>
+
+        <p>
+          <strong>NSBundle:</strong>
+          Improved thread safety and performance of localized
+          string lookup by allowing threads to reuse their
+          most recently accessed localization tables.
+          Improved protection of cached bundle information
+          during cache cleanup.
+        </p>
+
+        <p>
+          <strong>NSCache:</strong>
+          Corrected count-limit handling so that a zero
+          count limit means unlimited capacity rather than
+          causing every inserted object to be evicted.
+        </p>
+
+        <p>
+          <strong>NSCalendar and NSDateComponents:</strong>
+          Implemented -rangeOfUnit:startDate:interval: and
+          -rangeOfUnit:inUnit:forDate: to return the relevant
+          calendar-unit intervals and ranges. Corrected
+          NSDateComponents copying so that mutable instances produce
+          independent copies rather than returning the original object.
+        </p>
+
+        <p>
+          <strong>NSData</strong>
+          Added a GNUstep additions method for more efficient
+          generation of random data.
+        </p>
+
+        <p>
+          <strong>NSDate</strong>
+          Corrected handling of tiny dates on big-endian systems.
+        </p>
+
+        <p>
+	  <strong>NSDateFormatter</strong>
+	  Corrected initialisation of instances when decoding from an archive.
+        </p>
+
+        <p>
+          <strong>NSDecimal and NSDecimalNumber:</strong>
+          Corrected overflow reporting for negative results
+          in decimal addition, subtraction and multiplication.
+          Improved decimal comparison so that insignificant
+          trailing zeros do not affect equality.
+        </p>
+
+        <p>
+	  <strong>NSDictionary and GSDictionary</strong>
+	  Improved performance for dictionaries containing small numbers
+	  entries, including optimisations to retrieval of keys and values.
+	  Added method for obtaining objects and keys together with a count.
+        </p>
+
+        <p>
+	  <strong>NSFileHandle</strong>
+	  Fixed -synchronizeFile to use fsync() on the file descriptor
+	  rather than sync(), avoiding the unnecessary synchronisation
+	  of unrelated filesystem changes.<br />
+	  Improved TLS handling for file handles and ensured that shared
+	  standard file handles are created safely when accessed concurrently
+	  from multiple threads.
+        </p>
+
+        <p>
+	  <strong>NSFileManager</strong>
+	  Fixed symbolic-link copying, linking and cross-filesystem moving
+	  so that applying attributes to a recreated symbolic link does not
+	  inadvertently modify the file to which it points.<br />
+	  Fixed -enumeratorAtURL: to return URLs relative to the requested
+	  enumeration location rather than the current working directory.
+        </p>
+
+        <p>
+          <strong>NSHost:</strong>
+          Improved portability of reverse hostname lookup by
+          supporting the five-argument gethostbyaddr_r interface
+          found on Solaris and other systems.
+        </p>
+
+        <p>
+          <strong>NSHTTPCookieStorage:</strong>
+          Added locking to make cookie storage instances thread-safe
+          and corrected loading from persistent storage to avoid
+          duplicate cookies.
+        </p>
+
+        <p>
+          <strong>NSIndexSet:</strong>
+          Added predicate-based index searching methods, including
+          -indexPassingTest:, -indexWithOptions:passingTest:,
+          -indexInRange:options:passingTest:, -indexesPassingTest:,
+          -indexesWithOptions:passingTest: and
+          -indexesInRange:options:passingTest:. Fixed range enumeration
+          methods to respect the requested range and avoid visiting
+          indexes outside it.
+        </p>
+
+        <p>
+          <strong>NSInvocation and NSMethodSignature:</strong>
+          Improved handling of structures containing bitfields
+          in method type encodings. Corrected structure size
+          and alignment calculations using runtime information,
+          allowing structures containing bitfields to be passed
+          and returned correctly through invocations.
+        </p>
+
+        <p>
+          <strong>NSKeyedUnarchiver and NSSecureCoding:</strong>
+          Implemented enforcement of allowed-class restrictions when
+          decoding securely. The secure decoding entry points now
+          reject objects whose classes are not in the permitted class
+          set or which do not support secure coding, returning an
+          NSError on failure. Added NSSecureCoding conformance to
+          the property-list foundation classes, including NSString,
+          NSData, NSDate, NSNumber, NSArray, NSDictionary and NSSet,
+          allowing collections of secure objects to be decoded securely.
+        </p>
+
+        <p>
+          <strong>NSKVOSupport:</strong>
+          Extended the new Key-Value Observing implementation
+          to all supported Objective-C runtimes. Added a
+          class-swizzling backend for runtimes without the
+          libobjc2 per-object method addition extension.
+          Corrected observation of mutable dictionary contents
+          on the GNU runtime and improved observer notification
+          handling and performance.
+        </p>
+
+        <p>
+          <strong>NSMapTable and NSHashTable:</strong>
+          Corrected weak-pointer enumeration and improved its
+          performance by explicitly retaining values during
+          enumeration rather than relying on autorelease pools.
+          Fixed weak-value hash table rehashing so that entries
+          remain accessible after the table grows.
+        </p>
+
+        <p>
+	  <strong>NSMethodSignature</strong>
+	  Improved caching of method signatures. Previously encountered
+	  type encodings can now be retrieved without taking the cache lock
+	  in the common case. Cached signatures are retained for the lifetime
+	  of the process, and the cache is limited in size.
+        </p>
+
+        <p>
+	  <strong>NSNotificationCenter</strong>
+	  Improved concurrent notification delivery by replacing the single
+	  table lock with multiple recursive lock stripes selected according
+	  to notification name. Notifications with different names can now
+	  be posted concurrently.
+        </p>
+
+        <p>
+          <strong>NSNumber:</strong>
+          Corrected hash calculation so that equal numeric values
+          represented by different NSNumber types produce equal
+          hashes, as required by the equality contract. Improved
+          distribution of hashes for fractional values and
+          handling of non-finite values.
+        </p>
+
+        <p>
+          <strong>NSOperation:</strong>
+          Improved portability of operation handling with blocks
+          and ARC. Added GSBoxWeak, a GNUstep additions utility
+          providing zeroing weak-reference behaviour on systems
+          without ARC. Added GSOperation as a lightweight,
+          portable alternative to NSBlockOperation, and delegate
+          methods as a portable alternative to block-based
+          completion handlers.
+        </p>
+
+        <p>
+	  <strong>NSOrderedSet</strong>
+	  Corrected range and index validation so that invalid indexes
+	  raise NSRangeException. Updated locale-related method declarations
+	  to use the correct parameter types and nullability.
+        </p>
+
+        <p>
+          <strong>NSPathUtilities:</strong>
+          Added support for XDG user directory configuration through
+          the standard user-dirs.dirs file. GNUstep configuration
+          values take precedence over XDG values. Also added
+          GSLocalizedUserDirs() to identify user directories whose
+          physical names have been localized; necessary information
+          since the OpenStep/Apple behaviour is not to automatically
+          localize user directory paths.
+        </p>
+
+        <p>
+          <strong>NSPointerArray:</strong>
+          Corrected -compact so that non-nil pointers are retained
+          in their original order and trailing slots are cleared.
+        </p>
+
+        <p>
+          <strong>NSPredicate and NSExpression:</strong>
+          Improved expression parsing and function support. Added
+          the uppercase:, lowercase: and now functions, and support
+          for the colon form of function calls used by Apple Foundation.
+          Corrected handling of variadic arguments to expression
+          format strings so that string arguments are substituted
+          as constants rather than being interpreted as key paths.
+        </p>
+
+        <p>
+          <strong>NSProcessInfo:</strong>
+          Improved process initialization to use the process
+          environment when no explicit environment is supplied,
+          including correct propagation of the environment
+          passed to the Android initialization interface.
+	  Implemented -systemUptime using clock_gettime(CLOCK_BOOTTIME)
+	  where other mechanisms are not available.
+        </p>
+
+        <p>
+          <strong>NSProgress:</strong>
+          Implemented pausing and resuming of progress reporting, including
+          the pausable property and associated handlers. Child progress
+          objects now follow the paused, resumed and cancelled state of
+          their parent. Completion handling, pending unit counts,
+          current progress management and Key-Value Observing notifications
+          have been improved. Added delegate-based notification support
+          through the GNUstep additions API, providing a portable
+          alternative to block-based handlers.
+        </p>
+
+        <p>
+          <strong>NSRunLoop and NSTimer:</strong>
+          Replaced the array-based timer management implementation
+          with a min-heap, improving timer lookup and firing
+          performance, particularly when many timers are registered.
+          Timer handling across multiple run-loop modes has also
+          been improved. A run loop is now limited to 64 modes to permit
+	  more efficient mode handling using a 64bit mask.
+        </p>
+
+        <p>
+          <strong>NSScanner:</strong>
+          Implemented -scanDecimal:, -scanHexDouble: and -scanHexFloat:.
+          Improved scanning of floating-point values so that long integer
+          portions retain their correct magnitude rather than losing
+          precision when they exceed the mantissa limit.
+        </p>
+
+        <p>
+	  <strong>NSSet</strong>
+	  Improved performance for sets containing small numbers of objects,
+	  together with improvements to weak-reference handling.
+        </p>
+
+        <p>
+          <strong>NSSortDescriptor:</strong>
+          Corrected comparator block ownership by copying
+          comparator blocks rather than retaining them. This
+          prevents descriptors created with stack blocks from
+          retaining invalid references after the calling scope
+          has ended.
+        </p>
+
+        <p>
+          <strong>NSStream:</strong>
+          Improved socket stream handling so that a stream does not report
+	  space available after the peer has closed the connection on Windows.
+	  Improved TLS stream handling, including correct handling of
+	  server-name configuration and certificate verification when
+	  connecting to hosts specified by IP address.
+        </p>
+
+        <p>
+          <strong>NSString:</strong>
+          Improved string construction by allowing
+          +stringWithString: to return a shared copy where
+          appropriate, avoiding unnecessary allocation for
+          immutable strings. Added further safeguards when
+          handling composed-character sequence ranges.
+        </p>
+
+        <p>
+          <strong>NSTask:</strong>
+	  Use posix_spawn is available (better at multithreading).
+          Corrected child-process signal-mask handling so that
+          processes launched through either posix_spawn or the
+          fork fallback start with an empty signal mask. This
+          prevents signals blocked in the parent thread from
+          being inherited by the child and interfering with
+          process termination. Also corrected executable
+          lookup when PATH is absent.
+        </p>
+
+        <p>
+          <strong>NSThread and NSRunLoop:</strong>
+          Added eventfd-based inter-thread signalling on Linux
+          where available, reducing the number of file
+          descriptors required for thread communication and
+          avoiding the overhead of pipe-based signalling.
+        </p>
+
+        <p>
+          <strong>NSUnarchiver:</strong>
+          Improved compatibility when decoding archived
+          character values into wider integer types, preserving
+          the sign of the original value. This fixes decoding
+          compatibility issues involving BOOL values across
+          different Objective-C runtimes, particularly on
+          Windows.
+        </p>
+
+        <p>
+          <strong>NSURLConnection, NSURLProtocol:</strong>
+          Improved scheduling of URL connections and their associated
+          streams through a shared run-loop scheduling utility.
+          Stream scheduling now follows the scheduling of the owning
+          connection. This improves consistency when connections are
+          scheduled in multiple run-loop modes.
+        </p>
+
+        <p>
+          <strong>NSURLConnection, NSURLHandle and GSTLS:</strong>
+          Improved TLS certificate verification when connecting to
+          HTTPS URLs using an IP address as the host. Address
+          identification now uses address parsing rather than relying
+          on the first character of the host string. Added checks
+          against incorrectly configured TLS server names, requiring
+          callers to explicitly supply the hostname when opening
+          TLS streams or file handles.
+        </p>
+
+        <p>
+          <strong>NSURLSession:</strong>
+          Changed the implementation to drive libcurl's multi interface
+          from a dedicated NSThread and NSRunLoop rather than depending
+          on libdispatch. Socket readiness is now monitored using
+          run-loop descriptor watchers on Unix-like systems and
+          appropriate event watchers on Windows. This removes the
+          libdispatch build dependency, allowing NSURLSession to be
+          built whenever libcurl is available. Additional session
+	  invalidation and lifecycle tests have been added.
+        </p>
+
+        <p>
+          <strong>NSUserDefaults:</strong>
+          Corrected volatile-domain replacement behaviour and
+          ensured that changes to the defaults search list,
+          registered defaults and volatile domains generate
+          the appropriate notifications.<br />
+          Changed NSUserDefaultsDidChangeNotification delivery
+          so that notifications are deferred until -synchronize
+          is called, allowing applications to make multiple
+          changes without immediate notification interruptions.
+        </p>
+
+        <p>
+          <strong>NSZone:</strong>
+          Clarified allocation failure behaviour and made
+          allocation functions consistently return NULL on
+          failure rather than raising exceptions. Removed
+          outdated garbage-collection documentation.
+        </p>
+
+        <p>
+          <strong>GSMime:</strong>
+          Corrected MIME header encoding of otherwise illegal
+          characters and removed an initialization dependency
+          between GSMimeParser and GSMimeDocument that could
+          cause deadlocks when the classes were first used
+          concurrently.
+        </p>
+
+        <p>
+	  <strong>GSMinHeap</strong>
+	  Added a min-heap implementation and associated tests.
+	  This is used internally but is available as a GNUstep addition.
+        </p>
+
+        <p>
+	  <strong>GSOperation</strong>
+	  A portable lightweight operation implementation available as a
+	  GNUstep addition to make it easier for Apple developers to write
+	  portable code.
+        </p>
+
+        <p>
+	  <strong>GSXML</strong> Corrected memory management when
+	  applying XSLT stylesheets, fixing a memory leak.
+	  Simplified parts of the implementation and improved tests.
+        </p>
+
+        <p>
+          <strong>Tools and documentation:</strong>
+          Improved reproducibility of generated documentation
+          by supporting SOURCE_DATE_EPOCH and
+          SOURCE_AUTHOR_CREDIT. Added generated-date and
+          author-credit support to the autogsdoc output
+          infrastructure.<br />
+	  Improved html output formatting using stylesheets.<br />
+	  Handle Objective-C 2.0 features and common macros for
+	  dealing with non-portable Apple code.
+        </p>
+
+        <p>
+          Numerous additional fixes have been made to memory
+          management, thread safety, portability, initialization
+          and test coverage throughout the library.<br />
+	  All testcases now pass when built with address sanitisation and
+	  leak detection enabled (using GNUSTEP_WITH_ASAN=1 in the environment)
+	  using the gcc compiler (they also pass when using clang, but the
+	  leak checking with gcc is stricter, so it's a more rigorous test).
+	</p>
+
+	<p>
+	  This base library release is partnered with gnustep-make 2.9.4<br />
+	  These versions bump the oldest supported version of gcc to 4.9.4
+	  which is the first gcc compiler version to fully support
+	  Objective-C 2.0 and that is now the targetted standard for
+	  GNUstep portability/compatibility.<br />
+	  NB. Apple gradually added more features after 2.0 and you can't
+	  write portable code using those features.<br />
+	  One useful addition Apple made was zeroing weak references, and
+	  while you can't have portable code  expect compiler support for
+	  that, GNUstep does provide support in the form of the low level
+	  runtime functions that implement zeroing weak references, working
+	  implementations of the collection classes which use them, and an
+	  additional portable class (GSBoxWeak) to store a weak reference.
+	</p>
+
+	<p><strong>Time zone data</strong>
+	  As usual, this release contains updated time zone data (Nov 2026)
+	  which will be used if your system does not provide suitable time
+	  zone data files.
+	</p>
+	
+      </section>
+
+      <section>
 	<heading>Version 1.31.1</heading>
-        <p>Bugfix realease correcting a missing KVO method when using the
+        <p>
+        </p>
+        <p>Bugfix realese correcting a missing KVO method when using the
 	ng runtime and an error in weak referece support when using the
 	gnu runtime.
         </p>

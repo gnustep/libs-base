@@ -244,6 +244,25 @@ randombytes(uint8_t *buf, unsigned len)
   return dst;
 }
 
+#if     defined(__APPLE__)
+- (instancetype) initWithBytesNoCopy: (void*)buf
+                              length: (NSUInteger)len
+                        freeFunction: (void (*)(void *buf, NSUInteger len))func
+{
+  if (NULL == func)
+    {
+      return [self initWithBytesNoCopy: buf
+				length: len
+			  freeWhenDone: NO];
+    }
+  return [self initWithBytesNoCopy: buf
+			    length: len
+		       deallocator: ^(void* bytes, NSUInteger length) {
+  (*func)(bytes, length);
+  }];
+}
+#endif
+
 - (NSData*) gunzipped
 {
 #if     USE_ZLIB
@@ -388,8 +407,8 @@ randombytes(uint8_t *buf, unsigned len)
 
   while (src < end)
     {
-      char		c = *src++;
-      unsigned char	v;
+      uint8_t	c = *src++;
+      uint8_t	v;
 
       if (isspace(c))
 	{

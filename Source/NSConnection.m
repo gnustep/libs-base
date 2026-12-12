@@ -90,8 +90,14 @@ skip_argspec(const char *ptr)
   if (ptr != NULL)
     {
       ptr = NSGetSizeAndAlignment(ptr, NULL, NULL);
-      if (*ptr == '+') ptr++;
-      while (isdigit(*ptr)) ptr++;
+      if (*ptr == '+')
+	{
+	  ptr++;
+	}
+      while (isdigit(*(uint8_t*)ptr))
+	{
+	  ptr++;
+	}
     }
   return ptr;
 }
@@ -2803,7 +2809,20 @@ static NSLock	*cached_proxies_gate = nil;
 	      datum = alloca (objc_sizeof_type (tmptype));
 	    }
 	  [inv getReturnValue: datum];
-	  [encoder encodeValueOfObjCType: tmptype at: datum];
+	  if (*tmptype == _C_ID && (flags & _F_BYCOPY))
+	    {
+	      [encoder encodeBycopyObject: *(id*)datum];
+	    }
+#ifdef	_F_BYREF
+	  else if (*tmptype == _C_ID && (flags & _F_BYREF))
+	    {
+	      [encoder encodeByrefObject: *(id*)datum];
+	    }
+#endif
+	  else
+	    {
+	      [encoder encodeValueOfObjCType: tmptype at: datum];
+	    }
 	}
 
 

@@ -151,6 +151,19 @@ int main()
     "File URL \\\\SERVER\\SHARE\\ is file:///%5C%5CSERVER%5CSHARE%5C");
   PASS_EQUAL([url resourceSpecifier], @"/%5C%5CSERVER%5CSHARE%5C",
     "resourceSpecifier of \\\\SERVER\\SHARE\\ is /%5C%5CSERVER%5CSHARE%5C");
+
+  // Drive root keeps its slash, as "E:" alone is drive-relative
+  url = [NSURL URLWithString: @"file:///E:/"];
+  PASS_EQUAL([url path], @"E:/",
+    "Path of file URL file:///E:/ is E:/");
+  url = [NSURL URLWithString: @"file:///E:/_Serato_/"];
+  PASS_EQUAL([url path], @"E:/_Serato_",
+    "Path of file URL file:///E:/_Serato_/ is E:/_Serato_");
+  PASS_EQUAL([[url URLByDeletingLastPathComponent] path], @"E:/",
+    "Path of drive root from URLByDeletingLastPathComponent is E:/");
+  url = [NSURL URLWithString: @"file:///E:/"];
+  PASS_EQUAL([[url URLByAppendingPathComponent: @"Music"] path], @"E:/Music",
+    "Appending a component to a drive root URL gives E:/Music");
 #else
   tmp = NSTemporaryDirectory();
   url = [NSURL fileURLWithPath: tmp];

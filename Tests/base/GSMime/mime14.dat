@@ -1,0 +1,8 @@
+From: José=?us-ascii?B?DQo=?=Admin <jose@example.com>
+To: jane@example.com
+Subject: Hello=?us-ascii?B?DQo=?==?utf-8?B?V29ybGQg4oCUIENhZsOp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Test message.=0A

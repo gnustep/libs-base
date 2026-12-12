@@ -87,11 +87,15 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 #endif /* !_WIN32 */
 
 //#undef	HAVE_RESOLV_H
+//#undef	HAVE_NS_INITPARSE
 //#undef	HAVE_GETHOSTBYNAME_R
 //#undef	HAVE_GETADDRINFO
 
-#if	defined(HAVE_RESOLV_H)
+#if	defined(HAVE_RESOLV_H) && defined(HAVE_NS_INITPARSE)
+#define	DNSALIASES	1
 #include <resolv.h>
+#else
+#define	DNSALIASES	0
 #endif
 
 #ifndef	INADDR_NONE
@@ -106,7 +110,7 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 
 static NSString			*localHostName = @"GNUstep local host";
 static Class			hostClass;
-#if     !defined(HAVE_GETADDRINFO) || !defined(HAVE_RESOLV_H)
+#if     !defined(HAVE_GETADDRINFO) || !DNSALIASES
 static NSRecursiveLock		*_deprecateLock = nil;
 #endif
 static NSRecursiveLock		*_hostCacheLock = nil;
@@ -276,7 +280,7 @@ etcHosts(BOOL flush)
 		}
 
 	      // Skip comments
-	      while (isspace(*line))
+	      while (isspace(*(uint8_t*)line))
 		{
 		  line++;
 		}
@@ -571,7 +575,7 @@ etcHosts(BOOL flush)
 }
 #elif	defined(HAVE_GETADDRINFO)
 
-#if	defined(HAVE_RESOLV_H)
+#if	DNSALIASES
 
 #if	defined(HAVE_RES_NQUERY)
 /* res_nquery() is thread safe because it explicitly uses a locally controlled
@@ -698,7 +702,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
     }
   LEAVE_POOL
 }
-#endif
+#endif	/* DNSALIASES */
 
 - (void) _addHostName: (NSString*)name
 	    withNames: (NSMutableSet*)names
@@ -707,7 +711,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
   if ([name length] > 0 && nil == [names member: name])
     {
       [names addObject: name];
-#if	defined(HAVE_RESOLV_H)
+#if	DNSALIASES
       dnsaliases(name, names);
 #endif
       [self _addHostInfo: name withNames: names addresses: addresses];
@@ -1003,7 +1007,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
       [[NSObject leakAt: &_nameCacheLock] release];
       _hostCache = [NSMutableDictionary new];
       [[NSObject leakAt: &_hostCache] release];
-#if     defined(HAVE_GETADDRINFO) && defined(HAVE_RESOLV_H)
+#if     defined(HAVE_GETADDRINFO) && DNSALIASES
       if (res_init() < 0)
 	{
 	  NSLog(@"+[NSHost initialize] error in res_init()");
@@ -1027,6 +1031,11 @@ dnsaliases(NSString *host, NSMutableSet *names)
   if (name == nil)
     {
       NSLog(@"Nil host name sent to [NSHost +hostWithName:]");
+      return nil;
+    }
+  if (NO == [name isKindOfClass: [NSString class]])
+    {
+      NSLog(@"Non-string host name sent to [NSHost +hostWithName:]");
       return nil;
     }
   if ([name isEqual: @""] == YES)
@@ -1353,6 +1362,44 @@ dnsaliases(NSString *host, NSMutableSet *names)
 @end
 
 @implementation	NSHost (GNUstep)
++ (NSHost*) cachedHostWithName: (NSString*)name
+{
+  NSHost	*host = nil;
+
+  if (name == nil)
+    {
+      NSLog(@"Nil host name sent to [NSHost +cachedHostWithName:]");
+      return nil;
+    }
+  if (NO == [name isKindOfClass: [NSString class]])
+    {
+      NSLog(@"Non-string host name sent to [NSHost +cachedHostWithName:]");
+      return nil;
+    }
+  if ([name isEqual: @""] == YES)
+    {
+      NSLog(@"Empty host name sent to [NSHost +cachedHostWithName:]");
+      return nil;
+    }
+
+  /* If this looks like an address rather than a host name ...
+   * call the correct method instead of this one.
+   */
+  if (NULL == getName(name))
+    {
+      return [self hostWithAddress: name];
+    }
+
+  if (YES == _hostCacheEnabled)
+    {
+      [_hostCacheLock lock];
+      host = RETAIN([_hostCache objectForKey: name]);
+      [_hostCacheLock unlock];
+    }
+
+  return host;
+}
+
 + (NSHost*) localHost
 {
   return [self hostWithName: localHostName];

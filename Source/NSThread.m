@@ -1424,8 +1424,6 @@ unregisterActiveThread(NSThread *thread)
               */
               if (i > 15)
                 {
-                  NSWarnLog(@"Truncating thread name '%s' to 15 characters"
-		    @" due to platform limitations", buf);
                   i = 15;
                 }
               else
@@ -1459,12 +1457,21 @@ unregisterActiveThread(NSThread *thread)
 {
   ASSIGN(_name, aName);
   
-  if (YES == _active)
+  if (_active)
     {
-      [self performSelector: @selector(_setName:)
-                   onThread: self
-                 withObject: aName
-              waitUntilDone: NO];
+      /* Stuff that the thread can only do itself ...
+       */
+      if ([NSThread currentThread] == self)
+	{
+	  [self _setName: aName];
+	}
+      else
+	{
+	  [self performSelector: @selector(_setName:)
+		       onThread: self
+		     withObject: aName
+		  waitUntilDone: NO];
+	}
     }
 }
 
@@ -1965,94 +1972,68 @@ lockInfoErr(NSString *str)
 
 
 
+@interface NSRunLoop (modes)
+- (BOOL) _currentModeIsCommon;
+@end
+
 @implementation GSRunLoopThreadInfo
-- (void) addPerformer: (id)performer
-{
-  BOOL  signalled;
-
-  [lock lock];
-
-  /* If there are any performers present, the thread must already have
-   * been signalled to handle them, so we don't need to signal again.
-   */
-  signalled = [performers count] ? YES : NO;
-
-#if defined(_WIN32)
-  if (NO == signalled)
-    {
-      if (INVALID_HANDLE_VALUE != event)
-	{
-	  if (SetEvent(event) == 0)
-	    {
-	      NSLog(@"Set event failed - %@", [NSError _last]);
-	    }
-	  else
-	    {
-	      signalled = YES;
-	    }
-	}
-    }
-#else
-  if (NO == signalled)
-    {
-#if     defined(HAVE_SYS_EVENTFD_H)
-        {
-          uint64_t  val = 1;
-
-          signalled = (write(outputFd, &val, 8) > 0) ? YES : NO;
-        }
-#else
-	{
-	  NSTimeInterval        start = 0.0;
-
-	  /* The write could concievably fail if the pipe is full.
-	   * In that case we need to release the lock temporarily to
-	   * allow the other thread to consume data from the pipe.
-	   * It's possible that the thread and its runloop might stop
-	   * during that. so we need to check that outputFd is still valid.
-	   */
-	  while (outputFd >= 0
-	    && NO == (signalled = (write(outputFd, "0", 1) == 1) ? YES : NO))
-	    {
-	      NSTimeInterval    now = [NSDate timeIntervalSinceReferenceDate];
-
-	      if (0.0 == start)
-		{
-		  start = now;
-		}
-	      else if (now - start >= 1.0)
-		{
-		  NSLog(@"Unable to signal %@ within a second; blocked?", self);
-		  break;
-		}
-	      [lock unlock];
-	      [lock lock];
-	    }
-	}
-#endif
-    }
-#endif
-
-  if (YES == signalled)
-    {
-      [performers addObject: performer];
-    }
-  [lock unlock];
-  if (NO == signalled)
-    {
-      /* We failed to add the performer ... so we must invalidate it in
-       * case there is code waiting for it to complete.
-       */
-      [performer invalidate];
-    }
-}
-
 - (void) dealloc
 {
   [self invalidate];
   DESTROY(lock);
   DESTROY(loop);
   [super dealloc];
+}
+
+- (BOOL) fire
+{
+  NSMutableArray	*toDo = nil;
+  NSRunLoop		*cLoop = [NSRunLoop currentRunLoop];
+  NSString		*mode = [cLoop currentMode];
+  BOOL			common = [cLoop _currentModeIsCommon];
+
+  [lock lock];
+  GS_FOR_IN(GSPerformHolder*, h, performers)
+    {
+      NSArray	*modes = [h modes];
+
+      if ([modes containsObject: mode]
+	|| (common && [modes containsObject: NSRunLoopCommonModes]))
+	{
+	  if (nil == toDo)
+	    {
+	      toDo = [[NSMutableArray alloc]
+		initWithCapacity: [performers count]];
+	    }
+	  [toDo addObject: h];
+	}
+    }
+  GS_END_FOR(performers)
+  if (toDo)
+    {
+      GS_FOR_IN(GSPerformHolder*, h, toDo)
+	{
+	  [performers removeObjectIdenticalTo: h];
+	}
+      GS_END_FOR(toDo)
+    }
+  [lock unlock];
+  if (toDo)
+    {
+      GS_FOR_IN(GSPerformHolder*, h, toDo)
+	{
+	  [cLoop performSelector: @selector(fire)
+			  target: h
+			argument: nil
+			   order: 0
+			   modes: [h modes]];
+	}
+      GS_END_FOR(toDo)
+      RELEASE(toDo);
+      return YES;
+    }
+  return NO;
+  
 }
 
 - (id) init
@@ -2163,24 +2144,23 @@ lockInfoErr(NSString *str)
   if (inputFd >= 0)
     {
       close(inputFd);
-      inputFd = -1;
     }
-  if (outputFd >= 0)
+  /* With eventfd both are the same descriptor, and closing it twice could
+   * close a descriptor another thread has opened in the meantime.
+   */
+  if (outputFd >= 0 && outputFd != inputFd)
     {
       close(outputFd);
-      outputFd = -1;
     }
+  inputFd = -1;
+  outputFd = -1;
 #endif
   [lock unlock];
   [p makeObjectsPerformSelector: @selector(invalidate)];
 }
 
-- (void) fire
+- (void) reset
 {
-  NSArray	*toDo;
-  unsigned int	i;
-  unsigned int	c;
-
   [lock lock];
 #if defined(_WIN32)
   if (event != INVALID_HANDLE_VALUE)
@@ -2216,32 +2196,93 @@ lockInfoErr(NSString *str)
 	;
     }
 #endif
-
-  c = [performers count];
-  if (0 == c)
-    {
-      /* We deal with all available performers each time we fire, so
-       * it's likely that we will fire when we have no performers left.
-       * In that case we can skip the copying and emptying of the array.
-       */
-      [lock unlock];
-      return;
-    }
-  toDo = [NSArray arrayWithArray: performers];
-  [performers removeAllObjects];
   [lock unlock];
+}
 
-  for (i = 0; i < c; i++)
+/* NB. adding a nil performer just signals the thread to wake up.
+ */
+- (void) wakeFor: (id)performer
+{
+  BOOL  signalled;
+
+  [lock lock];
+
+  /* If there are any performers present, the thread must already have
+   * been signalled to handle them, so we don't need to signal again.
+   */
+  signalled = [performers count] ? YES : NO;
+
+#if defined(_WIN32)
+  if (NO == signalled)
     {
-      GSPerformHolder	*h = [toDo objectAtIndex: i];
+      if (INVALID_HANDLE_VALUE != event)
+	{
+	  if (SetEvent(event) == 0)
+	    {
+	      NSLog(@"Set event failed - %@", [NSError _last]);
+	    }
+	  else
+	    {
+	      signalled = YES;
+	    }
+	}
+    }
+#else
+  if (NO == signalled)
+    {
+#if     defined(HAVE_SYS_EVENTFD_H)
+        {
+          uint64_t  val = 1;
 
-      [loop performSelector: @selector(fire)
-		     target: h
-		   argument: nil
-		      order: 0
-		      modes: [h modes]];
+          signalled = (write(outputFd, &val, 8) > 0) ? YES : NO;
+        }
+#else
+	{
+	  NSTimeInterval        start = 0.0;
+
+	  /* The write could concievably fail if the pipe is full.
+	   * In that case we need to release the lock temporarily to
+	   * allow the other thread to consume data from the pipe.
+	   * It's possible that the thread and its runloop might stop
+	   * during that. so we need to check that outputFd is still valid.
+	   */
+	  while (outputFd >= 0
+	    && NO == (signalled = (write(outputFd, "0", 1) == 1) ? YES : NO))
+	    {
+	      NSTimeInterval    now = [NSDate timeIntervalSinceReferenceDate];
+
+	      if (0.0 == start)
+		{
+		  start = now;
+		}
+	      else if (now - start >= 1.0)
+		{
+		  NSLog(@"Unable to signal %@ within a second; blocked?", self);
+		  break;
+		}
+	      [lock unlock];
+	      [lock lock];
+	    }
+	}
+#endif
+    }
+#endif
+
+  if (signalled && performer)
+    {
+      [performers addObject: performer];
+      NSDebugMLLog(@"NSRunLoop", @"Added %@ thread", performer);
+    }
+  [lock unlock];
+  if (NO == signalled)
+    {
+      /* We failed to add the performer ... so we must invalidate it in
+       * case there is code waiting for it to complete.
+       */
+      [performer invalidate];
     }
 }
+
 @end
 
 GSRunLoopThreadInfo *
@@ -2312,8 +2353,10 @@ GSRunLoopInfoForThread(NSThread *aThread)
 
 - (NSString*) description
 {
-  return [[super description] stringByAppendingFormat: @" [%s %s]",
-    class_getName(object_getClass(receiver)), sel_getName(selector)];
+  NSString	*s = [super description];
+
+  return [s stringByAppendingFormat: @" [%s %s] modes %@",
+    class_getName(object_getClass(receiver)), sel_getName(selector), modes];
 }
 
 - (void) fire
@@ -2437,26 +2480,11 @@ GSRunLoopInfoForThread(NSThread *aThread)
       aThread = t;
     }
   info = GSRunLoopInfoForThread(aThread);
-  if (t == aThread)
+  if (t == aThread && aFlag)
     {
-      /* Perform in current thread.
+      /* Current thread, Wait until done.
        */
-      if (aFlag == YES || info->loop == nil)
-	{
-          /* Wait until done or no run loop.
-           */
-	  [self performSelector: aSelector withObject: anObject];
-	}
-      else
-	{
-          /* Don't wait ... schedule operation in run loop.
-           */
-	  [info->loop performSelector: aSelector
-                               target: self
-                             argument: anObject
-                                order: 0
-                                modes: anArray];
-	}
+      [self performSelector: aSelector withObject: anObject];
     }
   else
     {
@@ -2471,7 +2499,7 @@ GSRunLoopInfoForThread(NSThread *aThread)
             NSStringFromSelector(aSelector),
             aThread];
         }
-      if (aFlag == YES)
+      if (aFlag)
 	{
 	  l = [[NSConditionLock alloc] init];
 	}
@@ -2481,7 +2509,7 @@ GSRunLoopInfoForThread(NSThread *aThread)
 				 selector: aSelector
 				    modes: anArray
 				     lock: l];
-      [info addPerformer: h];
+      [info wakeFor: h];
       if (l != nil)
 	{
           [l lockWhenCondition: 1];

@@ -391,7 +391,7 @@ if test x"$GNUSTEP_SYSTEM_TOOLS" = x""; then GNUSTEP_SYSTEM_TOOLS=$GNUSTEP_SYSTE
 if test x"$GNUSTEP_SYSTEM_ADMIN_TOOLS" = x""; then GNUSTEP_SYSTEM_ADMIN_TOOLS=$GNUSTEP_SYSTEM_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_SYSTEM_LIBRARY" = x""; then GNUSTEP_SYSTEM_LIBRARY=$GNUSTEP_SYSTEM_ROOT/Library; fi
 if test x"$GNUSTEP_SYSTEM_LIBRARIES" = x""; then GNUSTEP_SYSTEM_LIBRARIES=$GNUSTEP_SYSTEM_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_SYSTEM_RESOURCES" = x""; then GNUSTEP_SYSTEM_RESOURCES=$GNUSTEP_SYSTEM_LIBRARY/Resources; fi
+if test x"$GNUSTEP_SYSTEM_RESOURCES" = x""; then GNUSTEP_SYSTEM_RESOURCES=$GNUSTEP_SYSTEM_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_SYSTEM_SERVICES" = x""; then GNUSTEP_SYSTEM_SERVICES=$GNUSTEP_SYSTEM_LIBRARY/Services; fi
 if test x"$GNUSTEP_SYSTEM_HEADERS" = x""; then GNUSTEP_SYSTEM_HEADERS=$GNUSTEP_SYSTEM_LIBRARY/Headers; fi
 if test x"$GNUSTEP_SYSTEM_DOC" = x""; then GNUSTEP_SYSTEM_DOC=$GNUSTEP_SYSTEM_LIBRARY/Documentation; fi
@@ -405,7 +405,7 @@ if test x"$GNUSTEP_NETWORK_TOOLS" = x""; then GNUSTEP_NETWORK_TOOLS=$GNUSTEP_NET
 if test x"$GNUSTEP_NETWORK_ADMIN_TOOLS" = x""; then GNUSTEP_NETWORK_ADMIN_TOOLS=$GNUSTEP_NETWORK_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_NETWORK_LIBRARY" = x""; then GNUSTEP_NETWORK_LIBRARY=$GNUSTEP_NETWORK_ROOT/Library; fi
 if test x"$GNUSTEP_NETWORK_LIBRARIES" = x""; then GNUSTEP_NETWORK_LIBRARIES=$GNUSTEP_NETWORK_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_NETWORK_RESOURCES" = x""; then GNUSTEP_NETWORK_RESOURCES=$GNUSTEP_NETWORK_LIBRARY/Resources; fi
+if test x"$GNUSTEP_NETWORK_RESOURCES" = x""; then GNUSTEP_NETWORK_RESOURCES=$GNUSTEP_NETWORK_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_NETWORK_SERVICES" = x""; then GNUSTEP_NETWORK_SERVICES=$GNUSTEP_NETWORK_LIBRARY/Services; fi
 if test x"$GNUSTEP_NETWORK_HEADERS" = x""; then GNUSTEP_NETWORK_HEADERS=$GNUSTEP_NETWORK_LIBRARY/Headers; fi
 if test x"$GNUSTEP_NETWORK_DOC" = x""; then GNUSTEP_NETWORK_DOC=$GNUSTEP_NETWORK_LIBRARY/Documentation; fi
@@ -419,7 +419,7 @@ if test x"$GNUSTEP_LOCAL_TOOLS" = x""; then GNUSTEP_LOCAL_TOOLS=$GNUSTEP_LOCAL_R
 if test x"$GNUSTEP_LOCAL_ADMIN_TOOLS" = x""; then GNUSTEP_LOCAL_ADMIN_TOOLS=$GNUSTEP_LOCAL_ROOT/Tools/Admin; fi
 if test x"$GNUSTEP_LOCAL_LIBRARY" = x""; then GNUSTEP_LOCAL_LIBRARY=$GNUSTEP_LOCAL_ROOT/Library; fi
 if test x"$GNUSTEP_LOCAL_LIBRARIES" = x""; then GNUSTEP_LOCAL_LIBRARIES=$GNUSTEP_LOCAL_LIBRARY/Libraries; fi
-if test x"$GNUSTEP_LOCAL_RESOURCES" = x""; then GNUSTEP_LOCAL_RESOURCES=$GNUSTEP_LOCAL_LIBRARY/Resources; fi
+if test x"$GNUSTEP_LOCAL_RESOURCES" = x""; then GNUSTEP_LOCAL_RESOURCES=$GNUSTEP_LOCAL_LIBRARY/Tools/Resources; fi
 if test x"$GNUSTEP_LOCAL_SERVICES" = x""; then GNUSTEP_LOCAL_SERVICES=$GNUSTEP_LOCAL_LIBRARY/Services; fi
 if test x"$GNUSTEP_LOCAL_HEADERS" = x""; then GNUSTEP_LOCAL_HEADERS=$GNUSTEP_LOCAL_LIBRARY/Headers; fi
 if test x"$GNUSTEP_LOCAL_DOC" = x""; then GNUSTEP_LOCAL_DOC=$GNUSTEP_LOCAL_LIBRARY/Documentation; fi
@@ -433,7 +433,7 @@ if test x"$GNUSTEP_USER_DIR_TOOLS" = x""; then GNUSTEP_USER_DIR_TOOLS=$GNUSTEP_U
 if test x"$GNUSTEP_USER_DIR_ADMIN_TOOLS" = x""; then GNUSTEP_USER_DIR_ADMIN_TOOLS=$GNUSTEP_USER_DIR/Tools/Admin; fi
 if test x"$GNUSTEP_USER_DIR_LIBRARY" = x""; then GNUSTEP_USER_DIR_LIBRARY=$GNUSTEP_USER_DIR/Library; fi
 if test x"$GNUSTEP_USER_DIR_LIBRARIES" = x""; then GNUSTEP_USER_DIR_LIBRARIES=$GNUSTEP_USER_DIR/Libraries; fi
-if test x"$GNUSTEP_USER_DIR_RESOURCES" = x""; then GNUSTEP_USER_DIR_RESOURCES=$GNUSTEP_USER_DIR/Resources; fi
+if test x"$GNUSTEP_USER_DIR_RESOURCES" = x""; then GNUSTEP_USER_DIR_RESOURCES=$GNUSTEP_USER_DIR/Tools/Resources; fi
 if test x"$GNUSTEP_USER_DIR_SERVICES" = x""; then GNUSTEP_USER_DIR_SERVICES=$GNUSTEP_USER_DIR/Services; fi
 if test x"$GNUSTEP_USER_DIR_HEADERS" = x""; then GNUSTEP_USER_DIR_HEADERS=$GNUSTEP_USER_DIR/Headers; fi
 if test x"$GNUSTEP_USER_DIR_DOC" = x""; then GNUSTEP_USER_DIR_DOC=$GNUSTEP_USER_DIR/Documentation; fi
@@ -491,6 +491,29 @@ esac
 # GNUSTEP_INSTALLATION_DOMAIN that is used at runtime.
 GNUSTEP_BASE_DOMAIN=$result
 AC_SUBST(GNUSTEP_BASE_DOMAIN)
+
+# gnustep-config also prints the user domain's header and library
+# directories, which belong to whoever runs configure (for example
+# /home/runneradmin on a CI machine).  Leave them out of gnustep-base.pc
+# unless gnustep-base itself is installed into the user domain.
+if test "$GNUSTEP_BASE_DOMAIN" != USER; then
+  gs_pc_user_headers=`gnustep-config --variable=GNUSTEP_USER_HEADERS`
+  gs_pc_user_libraries=`gnustep-config --variable=GNUSTEP_USER_LIBRARIES`
+  gs_pc_flags=
+  for gs_pc_flag in $BASEFLAGS; do
+    if test "x$gs_pc_flag" != "x-I$gs_pc_user_headers"; then
+      gs_pc_flags="${gs_pc_flags:+$gs_pc_flags }$gs_pc_flag"
+    fi
+  done
+  BASEFLAGS=$gs_pc_flags
+  gs_pc_flags=
+  for gs_pc_flag in $BASELIBS; do
+    if test "x$gs_pc_flag" != "x-L$gs_pc_user_libraries"; then
+      gs_pc_flags="${gs_pc_flags:+$gs_pc_flags }$gs_pc_flag"
+    fi
+  done
+  BASELIBS=$gs_pc_flags
+fi
 
 #
 # If we are on mingw, we now want to convert the paths to relative
@@ -1154,6 +1177,21 @@ else
 fi
 AC_SUBST(CLANG_CC)
 
+# LLVM's DFA jump threading pass (on by default from clang 23) miscompiles the
+# computed-goto table in GSPrivateFormat (llvm/llvm-project#231864).
+GSFORMAT_CFLAGS=
+if test "$CLANG_CC" = "yes"; then
+  AC_MSG_CHECKING(whether the compiler accepts -mllvm -enable-dfa-jump-thread=false)
+  saved_CFLAGS="$CFLAGS"
+  CFLAGS="$CFLAGS -mllvm -enable-dfa-jump-thread=false"
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+    AC_MSG_RESULT(yes)
+    GSFORMAT_CFLAGS="-mllvm -enable-dfa-jump-thread=false",
+    AC_MSG_RESULT(no))
+  CFLAGS="$saved_CFLAGS"
+fi
+AC_SUBST(GSFORMAT_CFLAGS)
+
 
 # Large file support needed by NSData/NSFileHandle.
 # These macros must be called after AC_USE_SYSTEM_EXTENSIONS because
@@ -1273,6 +1311,56 @@ AC_MSG_CHECKING([whether the compiler supports atomic operations]);
       fi
     fi
   fi
+
+  # Test for modern gcc atomic builtins
+  AC_MSG_CHECKING([for GCC __atomic builtins])
+  AC_LINK_IFELSE([
+      AC_LANG_PROGRAM([[
+	  int g = 0;
+      ]], [[
+	  int d = __atomic_load_n(&g, __ATOMIC_RELAXED);
+	  __atomic_store_n(&g, d, __ATOMIC_RELEASE);
+	  return 0;
+      ]])
+  ], [
+      AC_MSG_RESULT([yes])
+      AC_DEFINE([HAVE_GCC_ATOMIC_BUILTINS], [1],
+	[Define if __atomic builtins are available])
+  ], [
+      # Fallback check with -latomic
+      saved_LIBS="$LIBS"
+      LIBS="$LIBS -latomic"
+      AC_LINK_IFELSE([
+	  AC_LANG_PROGRAM([[
+	      int g = 0;
+	  ]], [[
+	      int d = __atomic_load_n(&g, __ATOMIC_RELAXED);
+	      __atomic_store_n(&g, d, __ATOMIC_RELEASE);
+	      return 0;
+	  ]])
+      ], [
+	  AC_MSG_RESULT([yes (with -latomic)])
+	  AC_DEFINE([HAVE_GCC_ATOMIC_BUILTINS], [1],
+	    [Define if __atomic builtins are available])
+      ], [
+	  AC_MSG_RESULT([no])
+	  LIBS="$saved_LIBS"
+      ])
+  ])
+
+  if test "$have_atomic" = "no"; then
+    saved_LIBS="$LIBS"
+    AC_CHECK_LIB([atomic], [fetch_add])
+    if test "x$ac_cv_lib_atomic_fetch_add" = xyes; then
+      AC_MSG_RESULT([yes]);
+      LIBS="$LIBS -latomic";
+    else
+      AC_MSG_ERROR([no libatomic found and atomic functions])
+      LIBS="$saved_LIBS"
+      AC_MSG_RESULT([no]);
+    fi
+  fi
+
 AC_LANG_POP(C)
 
 #--------------------------------------------------------------------
@@ -1786,6 +1874,7 @@ if test $ac_cv_header_resolv_h = yes; then
   if test "$resolv_ok" = yes; then
     LIBS="$saveLIBS -lresolv";
     AC_CHECK_FUNCS(res_nquery)
+    AC_CHECK_FUNCS(ns_initparse)
   else
     LIBS="$saveLIBS"
   fi
@@ -2180,6 +2269,25 @@ else
   fi
 fi
 AC_SUBST(OBJCSYNC)
+
+#--------------------------------------------------------------------
+# Check for autorelease pool support in runtime
+#--------------------------------------------------------------------
+if test "$host_os" = windows -a "$OBJC_RUNTIME_LIB" = "ng"; then
+  # On Windows MSVC, AC_CHECK_FUNCS() will throw linker errors ("relocation
+  # against symbol in discarded section") as the file won't contain any actual
+  # ObjC code, so we just assume the function is there.
+  AC_MSG_NOTICE([assuming objc_autoreleasePoolPush() on Windows MSVC])
+  OBJCAUTORELEASEPOOL=1
+else
+  AC_CHECK_FUNCS(objc_autoreleasePoolPush)
+  if test $ac_cv_func_objc_autoreleasePoolPush = yes ; then
+    OBJCAUTORELEASEPOOL=1
+  else
+    OBJCAUTORELEASEPOOL=0
+  fi
+fi
+AC_SUBST(OBJCAUTORELEASEPOOL)
 
 #--------------------------------------------------------------------
 # Check for fast enumeration support in runtime
@@ -2841,12 +2949,25 @@ AC_SEARCH_LIBS([inet_ntop],[nsl Ws2_32 network])
 AC_CHECK_FUNCS(gethostbyaddr_r inet_aton inet_pton inet_ntop sigaction)
 
 USE_ZLIB=0
-AC_CHECK_HEADERS(zlib.h)
-if test $ac_cv_header_zlib_h = yes; then
-  AC_CHECK_LIB(z, gzseek, zlib_ok=yes, zlib_ok=no)
-  if test "$zlib_ok" = yes; then
-    LIBS="$LIBS -lz"
+
+if test -n "$PKG_CONFIG"; then
+  if $PKG_CONFIG --exists zlib; then
     USE_ZLIB=1
+    ZLIB_CFLAGS=`$PKG_CONFIG --cflags zlib`
+    ZLIB_LIBS=`$PKG_CONFIG --libs zlib`
+    CFLAGS="$CFLAGS $ZLIB_CFLAGS"
+    LIBS="$LIBS $ZLIB_LIBS"
+  fi
+fi
+
+if test "$ZLIB_LIBS" = ""; then
+  AC_CHECK_HEADERS(zlib.h)
+  if test $ac_cv_header_zlib_h = yes; then
+    AC_CHECK_LIB(z, gzseek, zlib_ok=yes, zlib_ok=no)
+    if test "$zlib_ok" = yes; then
+      LIBS="$LIBS -lz"
+      USE_ZLIB=1
+    fi
   fi
 fi
 AC_SUBST(USE_ZLIB)
@@ -2909,7 +3030,11 @@ fi
 #--------------------------------------------------------------------
 # This needed by NSString for handling of %@ printf directive.
 #--------------------------------------------------------------------
-AC_CHECK_FUNCS(register_printf_specifier)
+# Some systems export register_printf_specifier without declaring it in printf.h.
+AC_CHECK_DECL([register_printf_specifier],
+  [AC_CHECK_FUNCS(register_printf_specifier)], [],
+  [[#include <stdio.h>
+#include <printf.h>]])
 AC_CHECK_FUNC(register_printf_function, register_printf=1,
 register_printf=0)
 if test $register_printf = 1; then
@@ -3865,6 +3990,20 @@ if test $HAVE_LIBDISPATCH = 1; then
   fi
   # Check for availability of functions in more recent libdispatch versions.
   AC_CHECK_FUNCS(dispatch_cancel)
+  # Check for the autorelease pool hooks.  They are variables declared only in
+  # a private header, which is not normally installed, so we declare them
+  # ourselves (using the same linkage as libdispatch's public declarations).
+  AC_MSG_CHECKING(for libdispatch autorelease pool hooks)
+  AC_LINK_IFELSE(
+    [AC_LANG_PROGRAM([[#include <dispatch/dispatch.h>
+DISPATCH_EXPORT void *(*_dispatch_begin_NSAutoReleasePool)(void);
+DISPATCH_EXPORT void (*_dispatch_end_NSAutoReleasePool)(void *);]],
+      [[return _dispatch_begin_NSAutoReleasePool != 0
+  || _dispatch_end_NSAutoReleasePool != 0;]])],
+    [AC_MSG_RESULT(yes)
+     AC_DEFINE(HAVE_DISPATCH_AUTORELEASE_POOL_HOOKS, 1,
+       [Define if libdispatch has the autorelease pool hooks])],
+    [AC_MSG_RESULT(no)])
 fi
 AC_SUBST(HAVE_LIBDISPATCH_RUNLOOP)
 
