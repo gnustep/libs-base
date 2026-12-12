@@ -346,7 +346,9 @@ typedef enum {
 @class  NSTimer;
 
 @interface	NSRunLoop (Internal)
+#if	!defined(__APPLE__)
 + (NSString*) nameOfEventType: (RunLoopEventType)type;
+#endif
 + (void) _repositionTimer: (NSTimer*)timer;
 @end
 
