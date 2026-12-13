@@ -12624,13 +12624,20 @@ fi
 #--------------------------------------------------------------------
 # This needed by NSString for handling of %@ printf directive.
 #--------------------------------------------------------------------
-ac_fn_c_check_func "$LINENO" "register_printf_specifier" "ac_cv_func_register_printf_specifier"
+# Some systems export register_printf_specifier without declaring it in printf.h.
+ac_fn_check_decl "$LINENO" "register_printf_specifier" "ac_cv_have_decl_register_printf_specifier" "#include <stdio.h>
+#include <printf.h>
+" "$ac_c_undeclared_builtin_options$ac_c_future_darwin_options" "CFLAGS"
+if test "x$ac_cv_have_decl_register_printf_specifier" = xyes
+then :
+  ac_fn_c_check_func "$LINENO" "register_printf_specifier" "ac_cv_func_register_printf_specifier"
 if test "x$ac_cv_func_register_printf_specifier" = xyes
 then :
   printf '%s\n' "#define HAVE_REGISTER_PRINTF_SPECIFIER 1" >>confdefs.h
 
 fi
 
+fi
 ac_fn_c_check_func "$LINENO" "register_printf_function" "ac_cv_func_register_printf_function"
 if test "x$ac_cv_func_register_printf_function" = xyes
 then :

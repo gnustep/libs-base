@@ -451,10 +451,12 @@ static NSMapTable	*attrNames = 0;
 
 - (void) dealloc
 {
+#ifdef HAVE_LIBXSLT
   if (_xslt)
     {
       xsltFreeStylesheet(_xslt);
     }
+#endif
   if (_ownsLib == YES && lib != NULL)
     {
       xmlFreeDoc(lib);
@@ -3026,7 +3028,7 @@ loadEntityFunction(const unsigned char *url,
       /* Use the local resource directly.  The parser's catalog settings
        * may prevent the default loader from consulting the global catalog.
        */
-      return (*originalLoader)(UTF8STRING([theURL absoluteString]),
+      return (*originalLoader)([[theURL absoluteString] UTF8String],
         (const char*)eid, ctx);
     }
   else if (restricted)
