@@ -3023,6 +3023,11 @@ loadEntityFunction(const unsigned char *url,
 
       xmlCatalogAdd((const unsigned char*)"public", eid,
         UTF8STRING([theURL absoluteString]));
+      /* Use the local resource directly.  The parser's catalog settings
+       * may prevent the default loader from consulting the global catalog.
+       */
+      return (*originalLoader)(UTF8STRING([theURL absoluteString]),
+        (const char*)eid, ctx);
     }
   else if (restricted)
     {
