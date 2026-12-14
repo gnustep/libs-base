@@ -12,11 +12,14 @@
  */
 int main()
 {
+#if	!defined(__ANDROID__)
+
   START_SET("bundle for library")
   NSFileManager		*fm = [NSFileManager defaultManager];
   NSString		*libraries;
   NSString		*top;
   NSString		*resources;
+  NSString		*path;
   NSBundle		*bundle;
 
   libraries = [[NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,
@@ -34,11 +37,13 @@ int main()
 
   bundle = [NSBundle bundleForLibrary: @"GSTestLibraryVersion"
 			      version: @"3"];
-  PASS_EQUAL([bundle bundlePath], resources,
+  path = [[bundle bundlePath] stringByResolvingSymlinksInPath];
+  PASS_EQUAL(path, resources,
     "+bundleForLibrary:version: finds them by the major version");
   bundle = [NSBundle bundleForLibrary: @"GSTestLibraryVersion"
 			      version: @"3.1"];
-  PASS_EQUAL([bundle bundlePath], resources,
+  path = [[bundle bundlePath] stringByResolvingSymlinksInPath];
+  PASS_EQUAL(path, resources,
     "+bundleForLibrary:version: finds them by major.minor too");
   bundle = [NSBundle bundleForLibrary: @"GSTestLibraryVersion"
 			      version: @"4.0"];
@@ -47,6 +52,7 @@ int main()
 
   [fm removeItemAtPath: top error: NULL];
   END_SET("bundle for library")
+#endif
 
   return 0;
 }
