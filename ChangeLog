@@ -5,6 +5,17 @@
 	Fix -normalizeAdjacentTextNodesPreservingCDATA: crashing on a node
 	merged earlier in the same pass, and not merging text nodes at all
 	with libxml2 which compares the names of the nodes it merges.
+  
+2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Headers/Foundation/NSBundle.h:
+	* Source/NSBundle.m:
+	When loading a bundle for a library with an interface version.  Try the
+	full specified version first and then, if that fails, try the major
+	version only as a fallback.  This deals with the case where the
+	interface version configured for gnustep-make resource installation
+	was only the major version of the library.
+	Thansk to Artyom Shalkhakov 
 
 2026-12-09 Richard Frith-Macdonald <rfm@gnu.org>
 

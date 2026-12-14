@@ -1567,7 +1567,9 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
           comparisonResult = [leftResult compare:rightResult
                                          options:compareOptions];
         }
-      else if ([leftResult respondsToSelector:@selector(compare:)])
+      else if ([leftResult respondsToSelector:@selector(compare:)]
+        && [leftResult methodForSelector: @selector(compare:)]
+          != [NSObject instanceMethodForSelector: @selector(compare:)])
         {
           // Attempt a comparison
           comparisonResult = [leftResult compare:rightResult];

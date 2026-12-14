@@ -6014,9 +6014,12 @@ static NSFileManager *fm = nil;
   #endif
   char		newBuf[PATH_MAX];
 #ifdef HAVE_REALPATH
-
   if (realpath([s fileSystemRepresentation], newBuf) == 0)
-    return IMMUTABLE(s);
+    {
+      /* Unable to resolve links.
+       */
+      return IMMUTABLE(s);
+    }
 #else
   char		extra[PATH_MAX];
   char		*dest;
