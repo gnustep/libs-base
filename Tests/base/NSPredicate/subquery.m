@@ -31,6 +31,7 @@ int main(void)
   NSExpression		*subquery;
   NSPredicate		*sociable;
   NSArray		*older;
+  NSDictionary		*homeless;
 
   alan = person(@"Alan", 41, nil);
   grace = person(@"Grace", 45, nil);
@@ -87,6 +88,26 @@ int main(void)
     @"SUBQUERY(friends, $f, $f.name == \"Grace\" AND $f.age > age).@count == 1"]
     evaluateWithObject: ada],
     "the variable and the outer object's key paths mix");
+
+  /* Over no collection at all - nil, not an empty one - a subquery answers
+   * nil, as on macOS, and so does its count: of the comparisons, only !=
+   * holds for it.
+   */
+  homeless = [NSDictionary dictionaryWithObject: @"Kurt" forKey: @"name"];
+  PASS([subquery expressionValueWithObject: homeless context: nil] == nil,
+    "a subquery over no collection answers nil");
+  PASS([[NSPredicate predicateWithFormat:
+    @"SUBQUERY(friends, $f, $f.age > 40).@count == nil"]
+    evaluateWithObject: homeless],
+    "a subquery over no collection counts nil");
+  PASS([[NSPredicate predicateWithFormat:
+    @"SUBQUERY(friends, $f, $f.age > 40).@count != 0"]
+    evaluateWithObject: homeless],
+    "a count of nil is not 0");
+  PASS(![[NSPredicate predicateWithFormat:
+    @"SUBQUERY(friends, $f, $f.age > 40).@count == 0"]
+    evaluateWithObject: homeless],
+    "nor equal to it");
 
   /* And it survives an archive, which a subquery whose predicate holds a
    * key path composition could not do before either.
