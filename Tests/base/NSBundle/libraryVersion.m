@@ -27,13 +27,16 @@ int main()
     stringByAppendingPathComponent: @"Libraries"];
   top = [libraries stringByAppendingPathComponent: @"GSTestLibraryVersion"];
   resources = [top stringByAppendingPathComponent: @"Versions/3/Resources"];
-  resources = [resources stringByResolvingSymlinksInPath];
   [fm removeItemAtPath: top error: NULL];
   PASS([fm createDirectoryAtPath: resources
      withIntermediateDirectories: YES
 		      attributes: nil
 			   error: NULL],
     "a library's resources made under its major version");
+
+  /* Once the file exists we can resolve symbolic links.
+   */
+  resources = [resources stringByResolvingSymlinksInPath];
 
   bundle = [NSBundle bundleForLibrary: @"GSTestLibraryVersion"
 			      version: @"3"];
