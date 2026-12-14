@@ -6014,18 +6014,11 @@ static NSFileManager *fm = nil;
   #endif
   char		newBuf[PATH_MAX];
 #ifdef HAVE_REALPATH
-  const char	*orig = [s fileSystemRepresentation];
-  if (realpath(orig, newBuf) == 0)
+  if (realpath([s fileSystemRepresentation], newBuf) == 0)
     {
-      int	olen = strlen(orig);
-      int	nlen = strlen(newBuf);
-
-      if (olen == nlen && memcmp(orig, newBuf, olen) == 0)
-	{
-	  return IMMUTABLE(s);
-	}
-      return [[NSFileManager defaultManager]
-	stringWithFileSystemRepresentation: newBuf length: nlen];
+      /* Unable to resolve links.
+       */
+      return IMMUTABLE(s);
     }
 #else
   char		extra[PATH_MAX];
