@@ -1,10 +1,5 @@
 2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
 
-	* Source/NSString.m: Fix resolving symbolic links in string in the case
-	where realpath() is used (was ignoring the result rather than using it).
-
-2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
-
 	* Headers/Foundation/NSBundle.h:
 	* Source/NSBundle.m:
 	When loading a bundle for a library with an interface version.  Try the
