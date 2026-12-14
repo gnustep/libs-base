@@ -829,13 +829,36 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
   [self removeChildAtIndex: index + 1];
 }
 
+/* Text nodes added by NSXMLNode are given a unique name string so that
+ * libxml2 does not merge them behind our back, but xmlTextMerge() only merges
+ * nodes whose names are the same pointer.  So give the nodes the shared
+ * constant name for the merge, and make the survivor's name unique again.
+ */
+static void
+useSharedTextName(xmlNodePtr node)
+{
+  if (node->name != xmlStringText && node->name != xmlStringTextNoenc)
+    {
+      xmlFree((xmlChar*)node->name);
+      node->name = xmlStringText;
+    }
+}
+
 static void
 joinTextNodes(xmlNodePtr nodeA, xmlNodePtr nodeB, NSMutableArray *nodesToDelete)
 {
   NSXMLNode *objA = (nodeA->_private);
   NSXMLNode *objB = (nodeB->_private);
 
+  if (nodeA->type != XML_TEXT_NODE || nodeB->type != XML_TEXT_NODE)
+    {
+      return;	// xmlTextMerge() can't merge CDATA, so leave both as they are
+    }
+
+  useSharedTextName(nodeA);
+  useSharedTextName(nodeB);
   xmlTextMerge(nodeA, nodeB); // merge nodeB into nodeA
+  nodeA->name = xmlStrdup((const xmlChar*)"text");
 
   if (objA != nil) // objA gets the merged node
     {
@@ -863,8 +886,18 @@ joinTextNodes(xmlNodePtr nodeA, xmlNodePtr nodeB, NSMutableArray *nodesToDelete)
   while ((subNode = [subEnum nextObject]))
     {
       xmlNodePtr theNode = [subNode _node];
-      xmlNodePtr prev = theNode->prev;
-      xmlNodePtr next = theNode->next;
+      xmlNodePtr prev;
+      xmlNodePtr next;
+
+      if (NULL == theNode)
+	{
+	  /* This node was merged into a neighbour earlier in this pass
+	   * and invalidated; it's only removed from subNodes afterwards.
+	   */
+	  continue;
+	}
+      prev = theNode->prev;
+      next = theNode->next;
 
       if (theNode->type == XML_ELEMENT_NODE)
 	{
