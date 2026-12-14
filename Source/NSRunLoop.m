@@ -605,6 +605,23 @@ runRestore(GSRLInternal *loop)
 
 @end
 
+static BOOL
+removePerformer(GSRunLoopCtxt *context, GSRunLoopPerformer *p)
+{
+  GSIArray	performers = context->performers;
+  unsigned	i = GSIArrayCount(performers);
+
+  while (i-- > 0)
+    {
+      if (GSIArrayItemAtIndex(performers, i).obj == p)
+	{
+	  GSIArrayRemoveItemAtIndex(performers, i);
+	  return YES;
+	}
+    }
+  return NO;
+}
+
 @implementation NSRunLoop (Private)
 
 /* Add a watcher to the list for the specified mode.  Keep the list in
@@ -667,52 +684,30 @@ runRestore(GSRLInternal *loop)
 
 	      found = YES;
 
-	      /* We have to remove the performers before firing, so we copy
-	       * the pointers without releasing the objects, and then set
-	       * the performers to be empty.  The copied objects in 'array'
-	       * will be released later.
-	       */
 	      for (i = 0; i < count; i++)
 		{
-		  array[i] = GSIArrayItemAtIndex(performers, i).obj;
+		  array[i] = RETAIN(GSIArrayItemAtIndex(performers, i).obj);
 		}
-	      performers->count = 0;
 
-	      /* Remove the requests that we are about to fire from all modes.
-	       */
 	      original = context;
-	      modeIndex = myvars->modeCount;
-	      while (modeIndex-- > 0)
+	      for (i = 0; i < count; i++)
 		{
-		  context = myvars->contexts[modeIndex];
-		  if (context != original)
+		  GSRunLoopPerformer	*p = array[i];
+
+		  if (removePerformer(original, p) == YES)
 		    {
-		      GSIArray	performers = context->performers;
-		      unsigned	tmpCount = GSIArrayCount(performers);
-
-		      while (tmpCount--)
+		      modeIndex = myvars->modeCount;
+		      while (modeIndex-- > 0)
 			{
-			  GSRunLoopPerformer	*p;
-
-			  p = GSIArrayItemAtIndex(performers, tmpCount).obj;
-			  for (i = 0; i < count; i++)
+			  context = myvars->contexts[modeIndex];
+			  if (context != original)
 			    {
-			      if (p == array[i])
-				{
-				  GSIArrayRemoveItemAtIndex(performers,
-				    tmpCount);
-				}
+			      removePerformer(context, p);
 			    }
 			}
+		      [p fire];
 		    }
-		}
-
-	      /* Finally, fire the requests and release them.
-	       */
-	      for (i = 0; i < count; i++)
-		{
-		  [array[i] fire];
-		  RELEASE(array[i]);
+		  RELEASE(p);
 		  IF_NO_ARC([arp emptyPool];)
 		}
 	      [arp drain];
