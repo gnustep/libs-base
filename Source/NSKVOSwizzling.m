@@ -54,6 +54,10 @@
 #import <objc/runtime.h>
 #import <Foundation/Foundation.h>
 
+#if defined(USE_LIBFFI)
+#include "cifframe.h"
+#endif
+
 #ifdef WIN32
 # ifndef	alloca
 #   define alloca(x) _alloca(x)
@@ -197,6 +201,52 @@ _associateSelectorWithKey(id object, SEL selector, NSString *key)
     sel_getName(selector), key);
 }
 
+#if defined(USE_LIBFFI)
+static void
+_retainClosureBufferForClass(Class cls, GSCodeBuffer *buffer)
+{
+  static char s_closuresKey;
+  NSMutableArray *buffers;
+
+  @synchronized(cls)
+  {
+    buffers = (NSMutableArray *) objc_getAssociatedObject(cls, &s_closuresKey);
+    if (nil == buffers)
+      {
+        buffers = [NSMutableArray arrayWithCapacity: 2];
+        objc_setAssociatedObject(cls, &s_closuresKey, buffers,
+          OBJC_ASSOCIATION_RETAIN);
+      }
+    [buffers addObject: buffer];
+  }
+}
+
+static void
+notifyingFFISetCallback(ffi_cif *cif, void *ret, void **args, void *userdata)
+{
+  id self = *(id *) args[0];
+  SEL _cmd = *(SEL *) args[1];
+  NSString *key = _keyForSelector(self, _cmd);
+  struct objc_super super = {self, ABI_SUPER(self)};
+  IMP imp = objc_msg_lookup_super(&super, _cmd);
+
+  [self willChangeValueForKey: key];
+  ffi_call(cif, FFI_FN(imp), ret, args);
+  [self didChangeValueForKey: key];
+}
+
+static IMP
+_createNotifyingFFISetterIMP(id object, NSMethodSignature *sig)
+{
+  GSCodeBuffer *buffer = cifframe_closure(sig, notifyingFFISetCallback);
+  if (nil == buffer)
+    {
+      return NULL;
+    }
+  _retainClosureBufferForClass(object_getClass(object), buffer);
+  return (IMP) [buffer executable];
+}
+#else
 static void
 notifyingVariadicSetImpl(id self, SEL _cmd, ...)
 {
@@ -260,6 +310,7 @@ notifyingVariadicSetImpl(id self, SEL _cmd, ...)
 
   free(raw);
 }
+#endif
 
 typedef void (*insertObjectAtIndexIMP)(id, SEL, id, NSUInteger);
 typedef void (*removeObjectAtIndexIMP)(id, SEL, NSUInteger);
@@ -558,6 +609,15 @@ _NSKVOEnsureSimpleKeyWillNotify(id object, NSString *key, const char *rawKey)
       OBJC_APPLY_ALL_TYPE_ENCODINGS(KVO_SET_IMPL_CASE);
     case '{':
       case '[': {
+#if defined(USE_LIBFFI)
+        newImpl = _createNotifyingFFISetterIMP(object, sig);
+        if (NULL == newImpl)
+          {
+            [NSException raise: NSInvalidArgumentException
+                        format: @"Class %s is not KVO compliant for key %@.",
+              class_getName(object_getClass(object)), key];
+          }
+#else
         size_t valueSize = objc_sizeof_type(valueType);
         if (valueSize > 6 * sizeof(uintptr_t))
           {
@@ -568,6 +628,7 @@ _NSKVOEnsureSimpleKeyWillNotify(id object, NSString *key, const char *rawKey)
 	      (unsigned int) (valueSize)];
           }
         newImpl = (IMP) (&notifyingVariadicSetImpl);
+#endif
         break;
       }
     default:
@@ -754,6 +815,9 @@ _NSKVOEnsureKeyWillNotify(id object, NSString *key)
   Class		subclass;
   NSMapTable	*keyForSelector;
   NSMapTable	*impForSelector;
+#if defined(USE_LIBFFI)
+  NSMutableArray *closureBuffers;
+#endif
 }
 @end
 
@@ -813,6 +877,9 @@ _NSKVOInfoForClass(Class cls)
 	  NSPointerFunctionsCStringPersonality | NSPointerFunctionsOpaqueMemory
 	  valueOptions: NSPointerFunctionsOpaqueMemory
 	  | NSPointerFunctionsOpaquePersonality capacity: 4];
+#if defined(USE_LIBFFI)
+	info->closureBuffers = [[NSMutableArray alloc] initWithCapacity: 2];
+#endif
 	class_addMethod(info->subclass, @selector(class),
 	  (IMP) _NSKVONotifyingClass, "#@:");
 	objc_registerClassPair(info->subclass);
@@ -867,6 +934,33 @@ GENERATE_PORTABLE_SET_IMPL(portableSetPointer, void *);
       break;                                                                   \
     }
 
+#if defined(USE_LIBFFI)
+static void
+portableFFISetCallback(ffi_cif *cif, void *ret, void **args, void *userdata)
+{
+  id self = *(id *) args[0];
+  SEL _cmd = *(SEL *) args[1];
+  NSString *key;
+  IMP orig;
+
+  _NSKVOPortableLookup(self, _cmd, &key, &orig);
+  [self willChangeValueForKey: key];
+  ffi_call(cif, FFI_FN(orig), ret, args);
+  [self didChangeValueForKey: key];
+}
+
+static IMP
+_createPortableFFISetterIMP(_NSKVOSwizzledClass *info, NSMethodSignature *sig)
+{
+  GSCodeBuffer *buffer = cifframe_closure(sig, portableFFISetCallback);
+  if (nil == buffer)
+    {
+      return NULL;
+    }
+  [info->closureBuffers addObject: buffer];
+  return (IMP) [buffer executable];
+}
+#else
 /* Setters whose value is a structure or array are passed on the stack.  We
  * cannot know the exact prototype, so flatten the words the caller pushed and
  * re-emit them to the original implementation.  This assumes variadic and
@@ -930,6 +1024,7 @@ portableVariadicSetImpl(id self, SEL _cmd, ...)
 
   free(raw);
 }
+#endif
 
 static SEL
 KVCSetterForPropertyName(NSObject *self, const char *key)
@@ -1164,6 +1259,16 @@ _NSKVOEnsureSimpleKeyWillNotify(id object, _NSKVOSwizzledClass *info,
       case '{':
       case '[':
 	{
+#if defined(USE_LIBFFI)
+	  newImpl = _createPortableFFISetterIMP(info, sig);
+	  if (NULL == newImpl)
+	    {
+	      [NSException raise: NSInvalidArgumentException
+			  format: @"Class %s is not KVO compliant for key %@.",
+		class_getName(_NSKVOPublicClass(object)), key];
+	      return;
+	    }
+#else
 	  size_t valueSize = objc_sizeof_type(valueType);
 
 	  if (valueSize > 6 * sizeof(uintptr_t))
@@ -1175,6 +1280,7 @@ _NSKVOEnsureSimpleKeyWillNotify(id object, _NSKVOSwizzledClass *info,
 		(unsigned int) valueSize];
 	    }
 	  newImpl = (IMP) (&portableVariadicSetImpl);
+#endif
 	  break;
 	}
       default:
