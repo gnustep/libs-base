@@ -2021,7 +2021,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   
   if (genDec)  // Generate decimal number?  This should be the default.
     {
-#if 0 // FIXME: The unum_parseDecimal function is only available on ICU > 4.4
+#if U_ICU_VERSION_MAJOR_NUM > 4 \
+  || (U_ICU_VERSION_MAJOR_NUM == 4 && U_ICU_VERSION_MINOR_NUM >= 4)
       int32_t outLen;
       char outBuffer[BUFFER_SIZE];
       
@@ -2035,6 +2036,19 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
           *anObject = [NSDecimalNumber decimalNumberWithString: outStr];
           result = YES;
         }
+#else
+      double output;
+
+      output =
+        unum_parseDouble (internal->_formatter, inBuffer, inLen, &parsePos,
+          &err);
+      if (U_SUCCESS(err))
+        {
+          *anObject = [NSDecimalNumber decimalNumberWithDecimal:
+            [[NSNumber numberWithDouble: output] decimalValue]];
+          result = YES;
+        }
+#endif
       else
         {
           if (error)
@@ -2045,8 +2059,6 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
           *rangep = NSMakeRange (rangep->location, parsePos);
           result = NO;
         }
-#endif
-      result = NO;
     }
   else  // If not generating NSDecimalNumber use unum_parseDouble()
     {
