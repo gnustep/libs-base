@@ -1,3 +1,11 @@
+2026-12-13 Frederik Carlier <frederik.carlier@keysight.com>
+
+	* Source/NSXMLElement.m:
+	* Tests/base/NSXMLElement/normalize.m:
+	Fix -normalizeAdjacentTextNodesPreservingCDATA: crashing on a node
+	merged earlier in the same pass, and not merging text nodes at all
+	with libxml2 which compares the names of the nodes it merges.
+  
 2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Headers/Foundation/NSBundle.h:
