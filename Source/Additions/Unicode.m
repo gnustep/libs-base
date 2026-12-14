@@ -175,6 +175,7 @@ struct _strenc_ {
 					 * A zero means not yet checked.
 					 */
   const char		*lossy;		/* Iconv name for lossy encoding */
+  char			lossyChecked;
 };
 
 /*
@@ -368,37 +369,49 @@ static void GSSetupEncodingTable(void)
 
 	      NSMapInsert(encodingPointerTable,
 		(const void *)entry->enc, (const void *)entry);
-#ifdef HAVE_ICONV
-	      if (entry->iconv != 0 && *(entry->iconv) != 0)
-		{
-		  iconv_t	c;
-		  int		l;
-		  char		*lossy;
-
-		  /*
-		   * See if we can do a lossy conversion.
-		   */
-		  l = strlen(entry->iconv);
-		  lossy = malloc(l + 11);
-		  memcpy(lossy, entry->iconv, l);
-		  memcpy(lossy + l, "//TRANSLIT", 11);
-		  c = iconv_open(lossy, UNICODE_ENC);
-		  if (c == (iconv_t)-1)
-		    {
-		      free(lossy);
-		    }
-		  else
-		    {
-		      entry->lossy = lossy;
-		      iconv_close(c);
-		    }
-		}
-#endif
 	    }
 	}
       GS_MUTEX_UNLOCK(local_lock);
     }
 }
+
+#ifdef HAVE_ICONV
+static const char *
+LossyName(struct _strenc_ *entry)
+{
+  if (entry->lossyChecked == 0)
+    {
+      GS_MUTEX_LOCK(local_lock);
+      if (entry->lossyChecked == 0)
+	{
+	  if (entry->iconv != 0 && *(entry->iconv) != 0)
+	    {
+	      iconv_t	c;
+	      int	l;
+	      char	*lossy;
+
+	      l = strlen(entry->iconv);
+	      lossy = malloc(l + 11);
+	      memcpy(lossy, entry->iconv, l);
+	      memcpy(lossy + l, "//TRANSLIT", 11);
+	      c = iconv_open(lossy, UNICODE_ENC);
+	      if (c == (iconv_t)-1)
+		{
+		  free(lossy);
+		}
+	      else
+		{
+		  entry->lossy = lossy;
+		  iconv_close(c);
+		}
+	    }
+	  entry->lossyChecked = 1;
+	}
+      GS_MUTEX_UNLOCK(local_lock);
+    }
+  return entry->lossy;
+}
+#endif
 
 static struct _strenc_ *
 EntryForEncoding(NSStringEncoding enc)
@@ -2870,7 +2883,7 @@ iconv_start:
 		   * Try to transliterate where no direct conversion
 		   * is available.
 		   */
-		  estr = encInfo->lossy;
+		  estr = LossyName(encInfo);
 		}
 	      if (estr == 0)
 		{
