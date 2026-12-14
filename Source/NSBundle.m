@@ -3615,6 +3615,12 @@ IF_NO_ARC(
 
       if ([fm fileExistsAtPath: path  isDirectory: &isDir]  &&  isDir)
 	{
+	  NSString 	*versionsPath;
+	  NSString	*p;
+
+	  versionsPath = [[path stringByAppendingPathComponent: libraryName]
+	    stringByAppendingPathComponent: @"Versions"];
+
 	  /* As a special case, if we have been asked to get the base
 	   * library bundle without a version, we check to see if the
 	   * bundle for the current version is available and use that
@@ -3625,28 +3631,29 @@ IF_NO_ARC(
 	  if (interfaceVersion == nil
 	    && [libraryName isEqualToString: @"gnustep-base"])
 	    {
-	      NSString	*p;
-
-	      p = [[[[path stringByAppendingPathComponent: libraryName]
-			 stringByAppendingPathComponent: @"Versions"]
-			stringByAppendingPathComponent: _base_version]
-		       stringByAppendingPathComponent: @"Resources"];
+	      p = [[versionsPath
+		stringByAppendingPathComponent: _base_version]
+		stringByAppendingPathComponent: @"Resources"];
 	      if ([fm fileExistsAtPath: p  isDirectory: &isDir]  &&  isDir)
 	        {
 		  interfaceVersion = _base_version;
 		}
 	    }
 
-	  if (interfaceVersion != nil)
+	  if ([interfaceVersion length] > 0)
 	    {
-	      /* We're looking for a specific version.  */
-	      path = [[[[path stringByAppendingPathComponent: libraryName]
-			 stringByAppendingPathComponent: @"Versions"]
-			stringByAppendingPathComponent: interfaceVersion]
-		       stringByAppendingPathComponent: @"Resources"];
-	      if ([fm fileExistsAtPath: path  isDirectory: &isDir]  &&  isDir)
+	      NSRange	r;
+
+	      /* We're looking for a specific version, but we allow either
+	       * major.minor version (preferred) or major version alone if
+	       * the more specific lookup fails.
+	       */
+	      p = [[versionsPath
+		stringByAppendingPathComponent: interfaceVersion]
+		stringByAppendingPathComponent: @"Resources"];
+	      if ([fm fileExistsAtPath: p  isDirectory: &isDir]  &&  isDir)
 		{
-		  b = [self bundleWithPath: path];
+		  b = [self bundleWithPath: p];
 
 		  if (b != nil && b->_bundleType == NSBUNDLE_BUNDLE)
 		    {
@@ -3654,22 +3661,38 @@ IF_NO_ARC(
 		    }
 		  return b;
 		}
+
+	      r = [interfaceVersion rangeOfString: @"."];
+	      if (r.length > 0 && r.location > 0)
+		{
+		  NSString	*major;
+
+		  major = [interfaceVersion substringToIndex: r.location];
+		  p = [[versionsPath
+		    stringByAppendingPathComponent: major]
+		    stringByAppendingPathComponent: @"Resources"];
+		  if ([fm fileExistsAtPath: p  isDirectory: &isDir]  &&  isDir)
+		    {
+		      b = [self bundleWithPath: p];
+
+		      if (b != nil && b->_bundleType == NSBUNDLE_BUNDLE)
+			{
+			  b->_bundleType = NSBUNDLE_LIBRARY;
+			}
+		      return b;
+		    }
+		}
 	    }
 	  else
 	    {
 	      /* Any version will do.  */
-	      NSString *versionsPath;
-
-	      versionsPath
-		= [[path stringByAppendingPathComponent: libraryName]
-			 stringByAppendingPathComponent: @"Versions"];
 
 	      if ([fm fileExistsAtPath: versionsPath  isDirectory: &isDir]
 	        && isDir)
 		{
 		  /* TODO: Ignore subdirectories.  */
-		  NSEnumerator *fileEnumerator;
-		  NSString *potentialPath;
+		  NSEnumerator	*fileEnumerator;
+		  NSString	*potentialPath;
 
 		  fileEnumerator = [fm enumeratorAtPath: versionsPath];
 		  while ((potentialPath = [fileEnumerator nextObject]) != nil)

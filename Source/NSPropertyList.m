@@ -3622,6 +3622,30 @@ NSAssert(counter + len <= _length, NSInvalidArgumentException);
 #undef POP_OBJ
 @end
 
+static BOOL
+isCollection(id o)
+{
+  return [o isKindOfClass: [NSArray class]]
+    || [o isKindOfClass: [NSDictionary class]]
+    || [o isKindOfClass: [NSSet class]];
+}
+
+/* Arrays, dictionaries and sets are each written once for each time they
+ * occur, as OSX writes them, and are told apart by identity alone: an
+ * NSDictionary's -hash is its count, so with equality the keyed archive of
+ * a large object graph (thousands of small dictionaries of a few counts)
+ * put nearly every one in a handful of buckets and compared it deeply with
+ * the rest, quadratic in their number.  Strings, numbers, dates and data,
+ * equal ones written once, are still found by equality.
+ */
+static NSUInteger
+hashFunc(const void *item, NSUInteger (*size)(const void *item))
+{
+  id	o = (id)item;
+
+  return isCollection(o) ? (NSUInteger)(uintptr_t)item >> 4 : [o hash];
+}
+
 /* Test two items for equality ... both are objects.
  * If either is an NSNumber, we insist that they are the same class
  * so that numbers with the same numeric value but different classes
@@ -3634,6 +3658,14 @@ isEqualFunc(const void *item1, const void *item2,
   id	o1 = (id)item1;
   id	o2 = (id)item2;
 
+  if (o1 == o2)
+    {
+      return YES;
+    }
+  if (isCollection(o1) || isCollection(o2))
+    {
+      return NO;
+    }
   if ([o1 isKindOfClass: [NSNumber class]]
     || [o2 isKindOfClass: [NSNumber class]])
     {
@@ -3709,6 +3741,7 @@ isEqualFunc(const void *item1, const void *item2,
   objectsToDoList = [[NSMutableArray alloc] init];
   k = [NSPointerFunctions pointerFunctionsWithOptions:
     NSPointerFunctionsObjectPersonality];
+  [k setHashFunction: hashFunc];
   [k setIsEqualFunction: isEqualFunc];
   v = [NSPointerFunctions pointerFunctionsWithOptions:
     NSPointerFunctionsIntegerPersonality|NSPointerFunctionsOpaqueMemory];

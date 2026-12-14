@@ -3,7 +3,6 @@ Missing macros:
 	NS_BLOCKS_AVAILABLE
 	NS_ENUM_AVAILABLE_IOS
 	NS_AVAILABLE_IOS
-
 -------------------------------------------------------------
 FoundationErrors:
     NSXPCConnectionInterrupted
@@ -39,23 +38,12 @@ NSCalendar:
     NSCalendarCalendarUnit
     NSTimeZoneCalendarUnit
 
-    - weekOfMonth
-	- weekOfYear
-	- yearForWeekOfYear
-	- isLeapMonth
-	- setWeekOfMonth:
-	- setWeekOfYear:
-	- setYearForWeekOfYear:
-	- setLeapMonth:
-	- date
+	- isLeapMonth // leapMonth exists, but this selector is missing.
 -------------------------------------------------------------
 NSCharacterSet:
 	NSOpenStepUnicodeReservedBase
 -------------------------------------------------------------
 NSCoder:
-	- requiresSecureCoding
-	- decodeObjectOfClass:forKey:
-	- decodeObjectOfClasses:forKey:
 	- decodePropertyListForKey:
 	- allowedClasses
 	- encodeNXObject:
@@ -89,12 +77,6 @@ NSData:
     NSDataWritingFileProtectionMask
     NSDataSearchBackwards
     NSDataSearchAnchored
-
-    - rangeOfData:options:range:
-    + dataWithContentsOfFile:options:error:
-	+ dataWithContentsOfURL:options:error:
-	- initWithContentsOfFile:options:error:
-	- initWithContentsOfURL:options:error:
 
 	@inteface NSPurgeableData
 -------------------------------------------------------------
@@ -151,10 +133,7 @@ NSException:
 NSExpression:
 	@class NSPredicate
 
-	+ expressionForSubquery:usingIteratorVariable:predicate:
-	+ expressionForFunction:selectorName:arguments:
 	+ expressionForBlock:arguments:	
-	- predicate
 	- expressionBlock
 -------------------------------------------------------------
 NSFileHandle:
@@ -168,29 +147,18 @@ NSFileManager:
 
 	NSUbiquityIdentityDidChangeNotification
 
-	@protocol NSFileManagerDelegate
-
 	typedef NSVolumeEnumerationOptions
 	typedef NSDirectoryEnumerationOptions
 	typedef NSFileManagerItemReplacementOptions
 
 	- mountedVolumeURLsIncludingResourceValuesForKeys:options:
-	- contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:
-	- createDirectoryAtURL:withIntermediateDirectories:attributes:error:
 	- createSymbolicLinkAtURL:withDestinationURL:error:
-	- setDelegate:
-	- delegate
-	- setAttributes:ofItemAtPath:error:
 	- subpathsOfDirectoryAtPath:error:
-	- attributesOfFileSystemForPath:error:
-	- createSymbolicLinkAtPath:withDestinationPath:error:
 	- destinationOfSymbolicLinkAtPath:error:
 	- linkItemAtPath:toPath:error:
-	- copyItemAtURL:toURL:error:
-	- moveItemAtURL:toURL:error:
 	- linkItemAtURL:toURL:error:
-	- removeItemAtURL:error:
 	- trashItemAtURL:resultingItemURL:error:
+	/* Signature mismatch: returns const GSNativeChar*, without __strong. */
 	- (__strong const char *)fileSystemRepresentationWithPath:
 	- replaceItemAtURL:withItemAtURL:backupItemName:options:resultingItemURL:error:
 	- setUbiquitous:itemAtURL:destinationURL:error:
@@ -200,10 +168,6 @@ NSFileManager:
 	- URLForUbiquityContainerIdentifier:
 	- URLForPublishingUbiquitousItemAtURL:expirationDate:error:
 	- ubiquityIdentityToken
-	- level
-	- skipDescendants //not skipDescendents (sic!)
-
-	@protocol NSFileManagerDelegate <NSObject>
 
 	NSFileBusy
 	NSFileProtectionKey
@@ -221,7 +185,6 @@ NSGeometry:
 
 	@interface NSValue (NSValueGeometryExtensions)
 	@interface NSCoder (NSGeometryCoding)
-	@interface NSCoder (NSGeometryKeyedCoding)
 -------------------------------------------------------------
 NSHashTable:
 	incompatible NSHashEnumerator
@@ -230,13 +193,9 @@ NSHashTable:
 -------------------------------------------------------------
 NSHost:
 	@class NSMutableArray
-
-	- localizedName
 -------------------------------------------------------------
 NSHTTPCookie:
 	@class NSHTTPCookieInternal;
-
-	- isHTTPOnly
 -------------------------------------------------------------
 NSHTTPCookieStorage:
 	@class NSHTTPCookieStorageInternal
@@ -278,10 +237,6 @@ NSKeyValueCoding:
 -------------------------------------------------------------
 NSKeyValueObserving:
 	<NSSet.h>
-
-	- removeObserver:forKeyPath:context:
-	- removeObserver:fromObjectsAtIndexes:forKeyPath:context:
-	+ keyPathsForValuesAffectingValueForKey:
 -------------------------------------------------------------
 NSLocale:
 	@class NSDictionary
@@ -329,8 +284,6 @@ NSNetServices:
 -------------------------------------------------------------
 NSNotification:
 	@class NSOperationQueue
-
-	- addObserverForName:queue:usingBlock:
 -------------------------------------------------------------
 NSNumberFormatter:
 	@class NSMutableDictionary
@@ -345,21 +298,14 @@ NSObject:
 
 	- debugDescription
 
-	@protocol NSSecureCoding <NSCoding>
-
 	- allowsWeakReference
 	- retainWeakReference
 -------------------------------------------------------------
 NSOperation:
 	@class NSArray, NSSet
 
-	@interface NSBlockOperation : NSOperation
-	@interface NSInvocationOperation : NSOperation
-
 	NSInvocationOperationVoidResultException
 	NSInvocationOperationCancelledException
-
-	- addOperationWithBlock:
 -------------------------------------------------------------
 NSPathUtilities:
 	(interfaces reside in NSString.h and NSArray.h)
@@ -382,8 +328,6 @@ NSPort:
 
 	+ portWithMachPort:options:
 	- initWithMachPort:options:
-
-	@interface NSSocketPort : NSPort
 -------------------------------------------------------------
 NSPortNameServer:
 	- portForName:host:
@@ -395,13 +339,10 @@ NSPortNameServer:
 	- setDefaultNameServerPortNumber:
 	- defaultNameServerPortNumber
 -------------------------------------------------------------
-NSPredicate:
-	+ predicateWithBlock:
-	- evaluateWithObject:substitutionVariables:
--------------------------------------------------------------
 NSProcessInfo:
 	@class NSString
 
+	/* Declared, but implementations are no-ops. */
 	- disableSuddenTermination
 	- enableSuddenTermination
 	- disableAutomaticTermination:
@@ -434,7 +375,6 @@ NSRegularExpression:
 
 	@class NSArray
 
-	+ escapedPatternForString:
 	+ escapedTemplateForString:
 
 	@interface NSDataDetector : NSRegularExpression
@@ -443,9 +383,6 @@ NSRunLoop:
 	<NSDate.h>
 
 	NSRunLoopCommonModes
-
-	+ mainRunLoop
-	- getCFRunLoop
 
 	@interface NSObject (NSDelayedPerforming)
 -------------------------------------------------------------
@@ -465,8 +402,6 @@ NSScriptWhoseTests:
 NSSortDescriptor:
 	<NSSet.h>
 
-	+ sortDescriptorWithKey:ascending:comparator:
-	- initWithKey:ascending:comparator:
 	- comparator
 -------------------------------------------------------------
 NSSpellServer:
@@ -478,8 +413,6 @@ NSSpellServer:
 	- spellServer:recordResponse:toCorrection:forWord:language:
 -------------------------------------------------------------
 NSStream:
-	- initWithURL:
-	+ inputStreamWithURL:
 	- initWithURL:append:
 	+ outputStreamWithURL:append:
 
@@ -494,23 +427,26 @@ NSString:
 	NSCharacterConversionException
 	NSStringEnumerationOptions
 
-	- uppercaseStringWithLocale:
-	- lowercaseStringWithLocale:
-	- capitalizedStringWithLocale:
+	/* Partial: reverse word/sentence enumeration and caret-position/
+	 * deletion-cluster enumeration are not implemented. Words and
+	 * sentences require ICU. */
 	- enumerateSubstringsInRange:options:usingBlock:
 	- getBytes:maxLength:usedLength:encoding:options:range:remainingRange:
+	/* Implemented with ICU; unavailable without normalization support. */
 	- decomposedStringWithCanonicalMapping
 	- precomposedStringWithCanonicalMapping
 	- decomposedStringWithCompatibilityMapping
 	- precomposedStringWithCompatibilityMapping
+	/* Diacritic/width folding requires ICU transliteration support. */
 	- stringByFoldingWithOptions:locale:
 
-	- (__strong const char *)cStringUsingEncoding:(NSStringEncoding)encoding NS_RETURNS_INNER_POINTER;
+	/* Methods exist; __strong and NS_RETURNS_INNER_POINTER are missing. */
+	- (__strong const char *)cStringUsingEncoding:
+	    (NSStringEncoding)encoding NS_RETURNS_INNER_POINTER;
 	- (__strong const char *)UTF8String NS_RETURNS_INNER_POINTER;
 -------------------------------------------------------------
 NSTask:
 	- init
-	- terminationReason
 
 	@property (copy) void (^terminationHandler)(NSTask *)
 -------------------------------------------------------------
@@ -538,10 +474,8 @@ NSTextCheckingResult:
 NSThread:
 	<NSDate.h>
 
-	+ (BOOL)setThreadPriority:
 	- threadPriority NS_AVAILABLE(10_6, 4_0);
 	- setThreadPriority:
-	+ callStackSymbols
 
 	NSDidBecomeSingleThreadedNotification
 -------------------------------------------------------------
@@ -552,7 +486,6 @@ NSTimeZone:
 
 	+ setAbbreviationDictionary:
 	+ timeZoneDataVersion
-	- description
 
 	NSTimeZoneNameStyleGeneric
 	NSTimeZoneNameStyleShortGeneric
@@ -576,11 +509,10 @@ NSURL:
 
 	@class NSData, NSDictionary
 
-	+ fileURLWithPath:isDirectory:
+	/* Partial: isFileReferenceURL always returns NO; fileReferenceURL
+	 * returns self for file URLs, without creating a file reference. */
 	- isFileReferenceURL
 	- fileReferenceURL
-	- filePathURL
-	- getResourceValue:forKey:error:
 	- resourceValuesForKeys:error:
 	- setResourceValue:forKey:error:
 	- setResourceValues:error:
@@ -692,8 +624,6 @@ NSURL:
 	+ bookmarkDataWithContentsOfURL:error:
 	- startAccessingSecurityScopedResource
 	- stopAccessingSecurityScopedResource
-	- stringByAddingPercentEscapesUsingEncoding:
-	- stringByReplacingPercentEscapesUsingEncoding:
 -------------------------------------------------------------
 NSURLAuthenticationChallenge:
 	- performDefaultHandlingForAuthenticationChallenge:
@@ -707,13 +637,10 @@ NSURLCache:
 -------------------------------------------------------------
 NSURLConnection:
 	@class NSArray, NSURL, NSURLConnectionInternal, NSRunLoop, NSInputStream, NSURLProtectionSpace, NSOperationQueue
-	@protocol NSURLConnectionDelegate
 	@protocol NSURLConnectionDownloadDelegate
 
 	- originalRequest
 	- currentRequest
-	- scheduleInRunLoop:forMode:
-	- unscheduleFromRunLoop:forMode:
 	- setDelegateQueue:
 	+ sendAsynchronousRequest:queue:completionHandler:
 -------------------------------------------------------------
@@ -730,7 +657,6 @@ NSURLCredentialStorage:
 -------------------------------------------------------------
 NSURLDownload:
 	@class NSURLDownloadInternal, NSURLProtectionSpace
-	@protocol NSURLDownloadDelegate
 
 	@protocol NSURLDownloadDelegate <NSObject> (incomplete)
 -------------------------------------------------------------
@@ -772,6 +698,7 @@ NSURLProtectionSpace:
 	NSURLAuthenticationMethodClientCertificate
 	NSURLAuthenticationMethodServerTrust
 
+	/* Declared, but implementation always returns nil. */
 	- distinguishedNames
 	- serverTrust
 -------------------------------------------------------------
@@ -818,9 +745,6 @@ NSValueTransformer:
 NSXMLDocument:
 	@class NSXMLDocument, NSDictionary, NSArray
 -------------------------------------------------------------
-NSXMLNode:
-	- description
--------------------------------------------------------------
 NSXMLNodeOptions:
 	NSXMLNodeLoadExternalEntitiesAlways
     NSXMLNodeLoadExternalEntitiesSameOriginOnly
@@ -828,8 +752,6 @@ NSXMLNodeOptions:
 -------------------------------------------------------------
 NSXMLParser:
 	@class NSInputStream
-
-	- parseError
 -------------------------------------------------------------
 NSZone:
 	typedef struct _NSZone NSZone

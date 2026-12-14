@@ -532,6 +532,10 @@ GS_EXPORT_CLASS
  * interface version of the library (eg, it's 1.13 in libgnustep-base.so.1.13; 
  * see library.make on how to control it).
  * </p>
+ * <p>Where an interface version consists of a major and minor part separated
+ * by a dot, the full version is checked first, and if no bundle is found a
+ * lookup using only the major version is performed.
+ * </p> 
  * <p>This method exists to provide resource bundles for libraries and has no
  * particular relationship to the library code itsself.  The named library
  * could be a dynamic library linked in to the running program, a static

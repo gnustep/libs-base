@@ -73,3 +73,6 @@ ifeq ($(add),yes)
 ADDITIONAL_TOOL_LIBS = -lgnustep-baseadd
 endif
 
+ifeq ($(GNUSTEP_TARGET_OS),haiku)
+ADDITIONAL_TOOL_LIBS += -lnetwork
+endif

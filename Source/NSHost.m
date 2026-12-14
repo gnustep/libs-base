@@ -87,11 +87,15 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 #endif /* !_WIN32 */
 
 //#undef	HAVE_RESOLV_H
+//#undef	HAVE_NS_INITPARSE
 //#undef	HAVE_GETHOSTBYNAME_R
 //#undef	HAVE_GETADDRINFO
 
-#if	defined(HAVE_RESOLV_H)
+#if	defined(HAVE_RESOLV_H) && defined(HAVE_NS_INITPARSE)
+#define	DNSALIASES	1
 #include <resolv.h>
+#else
+#define	DNSALIASES	0
 #endif
 
 #ifndef	INADDR_NONE
@@ -106,7 +110,7 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 
 static NSString			*localHostName = @"GNUstep local host";
 static Class			hostClass;
-#if     !defined(HAVE_GETADDRINFO) || !defined(HAVE_RESOLV_H)
+#if     !defined(HAVE_GETADDRINFO) || !DNSALIASES
 static NSRecursiveLock		*_deprecateLock = nil;
 #endif
 static NSRecursiveLock		*_hostCacheLock = nil;
@@ -571,7 +575,7 @@ etcHosts(BOOL flush)
 }
 #elif	defined(HAVE_GETADDRINFO)
 
-#if	defined(HAVE_RESOLV_H)
+#if	DNSALIASES
 
 #if	defined(HAVE_RES_NQUERY)
 /* res_nquery() is thread safe because it explicitly uses a locally controlled
@@ -698,7 +702,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
     }
   LEAVE_POOL
 }
-#endif
+#endif	/* DNSALIASES */
 
 - (void) _addHostName: (NSString*)name
 	    withNames: (NSMutableSet*)names
@@ -707,7 +711,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
   if ([name length] > 0 && nil == [names member: name])
     {
       [names addObject: name];
-#if	defined(HAVE_RESOLV_H)
+#if	DNSALIASES
       dnsaliases(name, names);
 #endif
       [self _addHostInfo: name withNames: names addresses: addresses];
@@ -1003,7 +1007,7 @@ dnsaliases(NSString *host, NSMutableSet *names)
       [[NSObject leakAt: &_nameCacheLock] release];
       _hostCache = [NSMutableDictionary new];
       [[NSObject leakAt: &_hostCache] release];
-#if     defined(HAVE_GETADDRINFO) && defined(HAVE_RESOLV_H)
+#if     defined(HAVE_GETADDRINFO) && DNSALIASES
       if (res_init() < 0)
 	{
 	  NSLog(@"+[NSHost initialize] error in res_init()");

@@ -172,7 +172,7 @@ union DoubleBits {
 };
 
 static __attribute__((always_inline)) uintptr_t
-  compressTimeInterval(NSTimeInterval interval)
+compressTimeInterval(NSTimeInterval interval)
 {
   union CompressedDouble c;
   union DoubleBits db;
@@ -194,7 +194,7 @@ static __attribute__((always_inline)) uintptr_t
 }
 
 static __attribute__((always_inline)) NSTimeInterval
-  decompressTimeInterval(uintptr_t compressed)
+decompressTimeInterval(uintptr_t compressed)
 {
   union CompressedDouble c;
   union DoubleBits d;
@@ -214,12 +214,15 @@ static __attribute__((always_inline)) NSTimeInterval
   return d.val;
 }
 
-static __attribute__((always_inline)) BOOL isSmallDate(id obj) {
+static __attribute__((always_inline)) BOOL
+isSmallDate(id obj)
+{
   // Do a fast check if the object is also a small date.
   // libobjc2 guarantees that the classes are 16-byte (word) aligned.
   #pragma clang diagnostic push
   #pragma clang diagnostic ignored "-Wdeprecated-objc-pointer-introspection"
-  return !!((uintptr_t)obj & SMALL_DATE_MASK);
+  return (((uintptr_t)obj & OBJC_SMALL_OBJECT_MASK) == SMALL_DATE_MASK)
+    ? YES : NO;
   #pragma clang diagnostic pop
 }
 

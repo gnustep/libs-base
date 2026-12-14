@@ -505,6 +505,9 @@
 /* Define to 1 if you have the <netinet/in.h> header file. */
 #undef HAVE_NETINET_IN_H
 
+/* Define to 1 if you have the 'ns_initparse' function. */
+#undef HAVE_NS_INITPARSE
+
 /* Define to 1 if you have the 'objc_autoreleasePoolPush' function. */
 #undef HAVE_OBJC_AUTORELEASEPOOLPUSH
 

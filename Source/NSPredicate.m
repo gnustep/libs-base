@@ -1567,7 +1567,9 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
           comparisonResult = [leftResult compare:rightResult
                                          options:compareOptions];
         }
-      else if ([leftResult respondsToSelector:@selector(compare:)])
+      else if ([leftResult respondsToSelector:@selector(compare:)]
+        && [leftResult methodForSelector: @selector(compare:)]
+          != [NSObject instanceMethodForSelector: @selector(compare:)])
         {
           // Attempt a comparison
           comparisonResult = [leftResult compare:rightResult];
@@ -1759,7 +1761,8 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
       NSEnumerator *e;
       id value;
 
-      if (![leftValue respondsToSelector: @selector(objectEnumerator)])
+      if (leftValue != nil
+        && ![leftValue respondsToSelector: @selector(objectEnumerator)])
         {
           [NSException raise: NSInvalidArgumentException 
                       format: @"The left hand side for an ALL or ANY operator must be a collection"];

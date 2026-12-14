@@ -56,6 +56,13 @@
 
 NSTimeInterval   GSPrivateTimeNow() GS_ATTRIB_PRIVATE;
 
+/* Returns the grapheme cluster containing anIndex in chars, given the range
+ * found by the non-spacing character scan.
+ */
+NSRange
+GSPrivateComposedCharacterRange(const unichar *chars, NSUInteger length,
+  NSUInteger anIndex, NSRange scanned) GS_ATTRIB_PRIVATE;
+
 #import "GNUstepBase/GSObjCRuntime.h"
 
 #import "Foundation/NSArray.h"
@@ -339,7 +346,9 @@ typedef enum {
 @class  NSTimer;
 
 @interface	NSRunLoop (Internal)
+#if	!defined(__APPLE__)
 + (NSString*) nameOfEventType: (RunLoopEventType)type;
+#endif
 + (void) _repositionTimer: (NSTimer*)timer;
 @end
 

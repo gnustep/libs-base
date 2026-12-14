@@ -136,6 +136,7 @@
 #import	<Foundation/NSProxy.h>
 #import	<Foundation/NSRange.h>
 #import	<Foundation/NSRegularExpression.h>
+#import	<Foundation/NSRelativeDateTimeFormatter.h>
 #import	<Foundation/NSRunLoop.h>
 #import	<Foundation/NSScanner.h>
 #import <Foundation/NSScriptClassDescription.h>

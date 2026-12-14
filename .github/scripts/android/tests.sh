@@ -71,7 +71,8 @@ adb wait-for-device
 adb shell 'echo device ready; id' </dev/null
 
 INC="-I$GS_BASE/Headers -I$TF -I$GS_PREFIX/include -I$GS_BASE/Tests/base \
- -I$GS_BASE/Tests/base/GenericTests -I$GS_DISPATCH_PREFIX/include"
+ -I$GS_BASE/Headers/GNUstepBase -I$GS_BASE/Tests/base/GenericTests \
+ -I$GS_DISPATCH_PREFIX/include"
 LIBS="-L$GS_BASE/Source/obj -lgnustep-base -L$GS_PREFIX/lib -lobjc -lxml2 -lffi \
  -licuuc -licui18n -licudata -liconv -L$GS_DISPATCH_PREFIX/lib -ldispatch"
 FLAGS="-fobjc-runtime=gnustep-2.2 -fblocks -fexceptions -DGNUSTEP \
@@ -258,6 +259,11 @@ for d in "$GS_BASE"/Tests/base/*/; do
       TL=$((TL+1)); why="${why:+$why, }no exit status"
     elif [ "$rc" = 137 ]; then
       TT=$((TT+1)); why="${why:+$why, }killed after ${GS_TIMEOUT}s"
+    elif [ "$rc" = 134 ] && [ -f "$d/$b.m.abort" ]; then
+      # TestFramework marks tests that deliberately terminate with SIGABRT.
+      # Keep assertion failures and the crash log, but do not count the
+      # expected termination as a crash.
+      :
     elif [ "$rc" -ge 128 ] 2>/dev/null; then
       TC=$((TC+1)); why="${why:+$why, }signal $((rc-128))"
       echo "$n/$b (rc=$rc)" >> "$W/crashed.txt"

@@ -608,8 +608,16 @@ exitedThread(void *thread)
 	      return;	// no thread info
 	    }
 	}
-      RETAIN((NSThread*)thread);
       ref = NSValueCreateFromPthread(GS_THREAD_ID_SELF());
+      if (nil == ref)
+	{
+	  /* The process is exiting, and NSValue's exit clean-up (+atExit)
+	   * has run: no value can be made to look the thread up by while
+	   * it is cleaned up.  It ends with the process, as it is.
+	   */
+	  return;
+	}
+      RETAIN((NSThread*)thread);
       _willLateUnregisterThread(ref, (NSThread*)thread);
 
       {

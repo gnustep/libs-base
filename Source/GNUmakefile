@@ -318,6 +318,7 @@ NSProtocolChecker.m \
 NSProxy.m \
 NSRange.m \
 NSRegularExpression.m\
+NSRelativeDateTimeFormatter.m \
 NSRunLoop.m \
 NSScanner.m \
 NSScriptClassDescription.m \
@@ -562,6 +563,7 @@ NSProtocolChecker.h \
 NSProxy.h \
 NSRange.h \
 NSRegularExpression.h\
+NSRelativeDateTimeFormatter.h \
 NSRunLoop.h \
 NSScanner.h \
 NSScriptClassDescription.h \
@@ -688,4 +690,3 @@ include $(GNUSTEP_MAKEFILES)/library.make
 include $(GNUSTEP_MAKEFILES)/resource-set.make
 
 -include Makefile.postamble
-

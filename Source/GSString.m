@@ -3243,7 +3243,8 @@ rangeOfSequence_u(GSStr self, unsigned anIndex)
   if (end < self->_count)
     while ((end < self->_count) && (uni_isnonsp(self->_contents.u[end])))
       end++;
-  return (NSRange){start, end-start};
+  return GSPrivateComposedCharacterRange(self->_contents.u, self->_count,
+    anIndex, (NSRange){start, end-start});
 }
 
 static inline NSRange
