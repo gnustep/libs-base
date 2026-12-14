@@ -1,5 +1,16 @@
 2026-12-09 Richard Frith-Macdonald <rfm@gnu.org>
 
+	* Headers/Foundation/NSBundle.h:
+	* Source/NSBundle.m:
+	When loading a bundle for a library with an interface version.  Try the
+	full specified version first and then, if that fails, try the major
+	version only as a fallback.  This deals with the case where the
+	interface version configured for gnustep-make resource installation
+	was only the major version of the library.
+	Thansk to Artyom Shalkhakov 
+
+2026-12-09 Richard Frith-Macdonald <rfm@gnu.org>
+
 	* Headers/Foundation/NSURLSession.h:
 	Correct the state to be signed or compatibility with OSX and all other
 	state methods.  As suggested by Artyom Shalkhakov 
