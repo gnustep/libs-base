@@ -1108,6 +1108,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   const void	*loop = (const void*)self;
   GSRunLoopCtxt	*context;
   GSMinHeap	*timerHeap;
+  NSTimer	*t;
   uint64_t	modeBit;
   unsigned      i;
 
@@ -1145,6 +1146,11 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
     }
 
   timerHeap = context->timerHeap;
+
+  while ((t = [timerHeap peek]) != nil && timerInvalidated(t))
+    {
+      [timerHeap drop];
+    }
 
   /* Timers can be scheduled in more than one mode, and if a timer fires
    * and repeats it will have updated its fire date.  That will leave it
