@@ -107,45 +107,7 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 
 @interface	NSURL (GSPrivate)
 - (NSURL*) _URLBySettingPath: (NSString*)newPath; 
-@end
-
-@implementation	NSURL (GSPrivate)
-- (NSURL*) _URLBySettingPath: (NSString*)newPath 
-{
-  NSAssert([newPath isKindOfClass: [NSString class]],
-    NSInvalidArgumentException);
-  if ([self isFileURL]) 
-    {
-      return [NSURL fileURLWithPath: newPath];
-    }
-  else
-    {
-      NSURL	*u;
-      NSString	*params;
-      NSRange	r = [newPath rangeOfString: @";"];
-
-      if (r.length > 0)
-	{
-	  params = [newPath substringFromIndex: NSMaxRange(r)];
-	  newPath = [newPath substringToIndex: r.location];
-	}
-      else
-	{
-	  params = [self parameterString];
-	}
-
-      u = [[NSURL alloc] initWithScheme: [self scheme]
-				   user: [self user]
-			       password: [self password]
-				   host: [self host]
-				   port: [self port]
-			       fullPath: newPath
-			parameterString: params
-				  query: [self query]
-			       fragment: [self fragment]];
-      return [u autorelease];
-    }
-}
+- (BOOL) _hasNoAuthority;
 @end
 
 @implementation	NSURL (Private)
@@ -207,6 +169,7 @@ typedef struct {
   BOOL	emptyPath;
   BOOL	hasNoPath;
   BOOL	isGeneric;
+  BOOL	noAuthority;	// <scheme>:/<path>
   BOOL	isFile;
 } parsedURL;
 
@@ -301,7 +264,7 @@ static char *buildURL(parsedURL *base, parsedURL *rel, BOOL standardize)
       ptr += l;
       *ptr++ = ':';
     }
-  if (rel->isGeneric == YES
+  if ((rel->isGeneric == YES && rel->noAuthority == NO)
     || rel->user != 0 || rel->password != 0 || rel->host != 0 || rel->port != 0)
     {
       *ptr++ = '/';
@@ -1282,6 +1245,11 @@ static NSUInteger	urlAlign;
 		}
 	      if (*start == '/')
 		{
+		  if (base == 0 && buf->scheme != 0 && buf->isFile == NO)
+		    {
+		      buf->isGeneric = YES;
+		      buf->noAuthority = YES;
+		    }
 		  buf->pathIsAbsolute = YES;
 		  start++;
 		}
@@ -2402,6 +2370,75 @@ static NSUInteger	urlAlign;
   RELEASE(self);
 }
 
+@end
+
+@implementation	NSURL (GSPrivate)
+- (NSURL*) _URLBySettingPath: (NSString*)newPath 
+{
+  NSAssert([newPath isKindOfClass: [NSString class]],
+    NSInvalidArgumentException);
+  if ([self isFileURL]) 
+    {
+      return [NSURL fileURLWithPath: newPath];
+    }
+  else
+    {
+      NSURL	*u;
+      NSString	*params;
+      NSRange	r = [newPath rangeOfString: @";"];
+
+      if (r.length > 0)
+	{
+	  params = [newPath substringFromIndex: NSMaxRange(r)];
+	  newPath = [newPath substringToIndex: r.location];
+	}
+      else
+	{
+	  params = [self parameterString];
+	}
+      if (YES == [self _hasNoAuthority])
+	{
+	  NSMutableString	*s;
+
+	  s = [NSMutableString stringWithFormat: @"%@:", [self scheme]];
+	  if ([newPath hasPrefix: @"/"] == NO)
+	    {
+	      [s appendString: @"/"];
+	    }
+	  [s appendString:
+	    [newPath stringByAddingPercentEncodingWithAllowedCharacters:
+	      [NSCharacterSet URLPathAllowedCharacterSet]]];
+	  if ([params length] > 0)
+	    {
+	      [s appendFormat: @";%@", params];
+	    }
+	  if ([self query] != nil)
+	    {
+	      [s appendFormat: @"?%@", [self query]];
+	    }
+	  if ([self fragment] != nil)
+	    {
+	      [s appendFormat: @"#%@", [self fragment]];
+	    }
+	  return [NSURL URLWithString: s];
+	}
+
+      u = [[NSURL alloc] initWithScheme: [self scheme]
+				   user: [self user]
+			       password: [self password]
+				   host: [self host]
+				   port: [self port]
+			       fullPath: newPath
+			parameterString: params
+				  query: [self query]
+			       fragment: [self fragment]];
+      return [u autorelease];
+    }
+}
+- (BOOL) _hasNoAuthority
+{
+  return myData->noAuthority;
+}
 @end
 
 
@@ -3620,6 +3657,11 @@ done:
 
 - (NSURL *) URL
 {
+  if (nil == internal->_user && nil == internal->_password
+    && nil == internal->_host && nil == internal->_port)
+    {
+      return [NSURL URLWithString: [self string]];
+    }
   return AUTORELEASE([[NSURL alloc] initWithScheme: [self scheme]
                                               user: [self user]
                                           password: [self password]

@@ -38,6 +38,7 @@
 #import "Foundation/NSHashTable.h"
 #import "Foundation/NSPropertyList.h"
 #import "Foundation/NSSerialization.h"
+#import "Foundation/NSSet.h"
 #import "Foundation/NSStream.h"
 #import "Foundation/NSTimeZone.h"
 #import "Foundation/NSUserDefaults.h"

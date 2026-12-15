@@ -1,3 +1,14 @@
+2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
+
+	* Source/NSKVOSwizzling.m: Use libffi closures (via cifframe_closure)
+	instead of variadic C trampolines (notifyingVariadicSetImpl and
+	portableVariadicSetImpl) when swizzling struct and array KVO setters.
+	Fixes ABI incompatibilities on SPARC and other strict calling
+	conventions and removes the 6-word size limit.
+	* Tests/base/NSKVOSupport/basic.m: Add KVO tests for NSRect, mixed
+	small/medium sized integer/floating-point structs, and structs larger
+	than 6 words.
+
 2026-12-13 Frederik Carlier <frederik.carlier@keysight.com>
 
 	* Source/NSXMLElement.m:
