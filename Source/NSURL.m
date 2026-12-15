@@ -110,70 +110,6 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 - (BOOL) _hasNoAuthority;
 @end
 
-@implementation	NSURL (GSPrivate)
-- (NSURL*) _URLBySettingPath: (NSString*)newPath 
-{
-  NSAssert([newPath isKindOfClass: [NSString class]],
-    NSInvalidArgumentException);
-  if ([self isFileURL]) 
-    {
-      return [NSURL fileURLWithPath: newPath];
-    }
-  else
-    {
-      NSURL	*u;
-      NSString	*params;
-      NSRange	r = [newPath rangeOfString: @";"];
-
-      if (r.length > 0)
-	{
-	  params = [newPath substringFromIndex: NSMaxRange(r)];
-	  newPath = [newPath substringToIndex: r.location];
-	}
-      else
-	{
-	  params = [self parameterString];
-	}
-      if (YES == [self _hasNoAuthority])
-	{
-	  NSMutableString	*s;
-
-	  s = [NSMutableString stringWithFormat: @"%@:", [self scheme]];
-	  if ([newPath hasPrefix: @"/"] == NO)
-	    {
-	      [s appendString: @"/"];
-	    }
-	  [s appendString: [newPath stringByAddingPercentEncodingWithAllowedCharacters:
-	    [NSCharacterSet URLPathAllowedCharacterSet]]];
-	  if ([params length] > 0)
-	    {
-	      [s appendFormat: @";%@", params];
-	    }
-	  if ([self query] != nil)
-	    {
-	      [s appendFormat: @"?%@", [self query]];
-	    }
-	  if ([self fragment] != nil)
-	    {
-	      [s appendFormat: @"#%@", [self fragment]];
-	    }
-	  return [NSURL URLWithString: s];
-	}
-
-      u = [[NSURL alloc] initWithScheme: [self scheme]
-				   user: [self user]
-			       password: [self password]
-				   host: [self host]
-				   port: [self port]
-			       fullPath: newPath
-			parameterString: params
-				  query: [self query]
-			       fragment: [self fragment]];
-      return [u autorelease];
-    }
-}
-@end
-
 @implementation	NSURL (Private)
 /* This method should return the full (and correctly escaped) ASCII string
  * of the path oa an http/https request, as it should appear in the first
@@ -2072,11 +2008,6 @@ static NSUInteger	urlAlign;
   return [self _pathWithEscapes: NO];
 }
 
-- (BOOL) _hasNoAuthority
-{
-  return myData->noAuthority;
-}
-
 - (NSArray*) pathComponents 
 {
   return [[self path] pathComponents];
@@ -2439,6 +2370,75 @@ static NSUInteger	urlAlign;
   RELEASE(self);
 }
 
+@end
+
+@implementation	NSURL (GSPrivate)
+- (NSURL*) _URLBySettingPath: (NSString*)newPath 
+{
+  NSAssert([newPath isKindOfClass: [NSString class]],
+    NSInvalidArgumentException);
+  if ([self isFileURL]) 
+    {
+      return [NSURL fileURLWithPath: newPath];
+    }
+  else
+    {
+      NSURL	*u;
+      NSString	*params;
+      NSRange	r = [newPath rangeOfString: @";"];
+
+      if (r.length > 0)
+	{
+	  params = [newPath substringFromIndex: NSMaxRange(r)];
+	  newPath = [newPath substringToIndex: r.location];
+	}
+      else
+	{
+	  params = [self parameterString];
+	}
+      if (YES == [self _hasNoAuthority])
+	{
+	  NSMutableString	*s;
+
+	  s = [NSMutableString stringWithFormat: @"%@:", [self scheme]];
+	  if ([newPath hasPrefix: @"/"] == NO)
+	    {
+	      [s appendString: @"/"];
+	    }
+	  [s appendString:
+	    [newPath stringByAddingPercentEncodingWithAllowedCharacters:
+	      [NSCharacterSet URLPathAllowedCharacterSet]]];
+	  if ([params length] > 0)
+	    {
+	      [s appendFormat: @";%@", params];
+	    }
+	  if ([self query] != nil)
+	    {
+	      [s appendFormat: @"?%@", [self query]];
+	    }
+	  if ([self fragment] != nil)
+	    {
+	      [s appendFormat: @"#%@", [self fragment]];
+	    }
+	  return [NSURL URLWithString: s];
+	}
+
+      u = [[NSURL alloc] initWithScheme: [self scheme]
+				   user: [self user]
+			       password: [self password]
+				   host: [self host]
+				   port: [self port]
+			       fullPath: newPath
+			parameterString: params
+				  query: [self query]
+			       fragment: [self fragment]];
+      return [u autorelease];
+    }
+}
+- (BOOL) _hasNoAuthority
+{
+  return myData->noAuthority;
+}
 @end
 
 
