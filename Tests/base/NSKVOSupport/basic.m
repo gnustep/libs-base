@@ -1,6 +1,13 @@
 #import <Foundation/Foundation.h>
 #import "ObjectTesting.h"
 
+/* Windows rpcndr.h defines small to be char which stops us using it as a
+ * variable name, so we undefine it here.
+ */
+#ifdef	small
+#undef	small
+#endif
+
 typedef struct {
   int a;
   float b;
