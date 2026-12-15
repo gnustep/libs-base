@@ -623,88 +623,119 @@ runRestore(GSRLInternal *loop)
 
   if (context != nil)
     {
-      GSRunLoopCtxt	*ctxts[2];
-      unsigned		contextIndex = 0;
-      BOOL		didFire;
+      GSIArray		mine = context->performers;
+      unsigned		mineCount = GSIArrayCount(mine);
+      unsigned		total = mineCount;
+      GSIArray		common = NULL;
+      unsigned		commonCount = 0;
 
-      ctxts[0] = context;
-      ctxts[1] = nil;
-
-      /* Loop round as long as we have fired a performer (since the firing
-       * of one performer could make another become eligible to fire).
-       * It's even possible that the current mode could be added to the set
-       * of common modes, so we also re-check whether we should include any
-       * performers set to fire in common modes.
+      /* If this context/mode is a member of the common modes set, we must
+       * also fire performers which were scheduled to fire in common modes
+       * so we add those to the total count of potential performers.
        */
-      do
+      if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
 	{
-	  didFire = NO;
+	  common = myvars->contexts[1]->performers;
+	  commonCount += GSIArrayCount(common);
+	  total += commonCount;
+	}
 
-	  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
+      if (total > 0)
+	{
+	  unsigned		index;
+	  unsigned		commonIndex;
+	  GSRunLoopPerformer	*p;
+	  GS_BEGINITEMBUF(candidates, total, GSRunLoopPerformer*) 
+
+	  /* Accumulate all the potential performers into a buffer.  We do not
+	   * want to fire performers added after this point (or the firing of
+	   * a performer could schedule another performer resulting in a loop).
+	   * We also cannot unconditionaly fire these performers because one
+	   * performer may run the loop causng other performers to fire and
+	   * if we unconditionally fired them all we woudl get duplicates.
+	   */
+	  for (index = 0; index < mineCount; index++)
 	    {
-	      ctxts[1] = myvars->contexts[1];
+	      candidates[index] = GSIArrayItemAtIndex(mine, index).obj;
 	    }
-	  for (contextIndex = 0; contextIndex < 2; contextIndex++)
+	  for (commonIndex = 0; commonIndex < commonCount; commonIndex++)
 	    {
-	      GSIArray	performers;
-	      unsigned	count;
+	      unsigned	i;
 
-	      if ((context = ctxts[contextIndex]) == nil)
+	      p = GSIArrayItemAtIndex(common, commonIndex).obj;
+	      /* A common mode performer may already have been added from the
+	       * current mode so we have to check for (and avoid) duplication.
+	       */
+	      for (i = 0; i < index; i++)
 		{
-		  break;
-		}
-	      performers = context->performers;
-	      count = GSIArrayCount(performers);
-	      if (count > 0)
-		{
-		  GSRunLoopPerformer	*p;
-		  GSRunLoopCtxt		*original;
-		  unsigned		modeIndex;
-
-		  found = YES;
-
-		  /* We have to remove the performer before firing.  We keep
-		   * the performer retained until, we fire it.
-		   */
-		  p = GSIArrayItemAtIndex(performers, 0).obj;
-		  GSIArrayRemoveItemAtIndexNoRelease(performers, 0);
-
-		  /* Remove the request from all modes (apart from the
-		   * current one that it has already been removed from).
-		   */
-		  original = context;
-		  modeIndex = myvars->modeCount;
-		  while (modeIndex-- > 0)
+		  if (candidates[i] == p)
 		    {
-		      context = myvars->contexts[modeIndex];
-		      if (context != original)
-			{
-			  GSIArray	array = context->performers;
-			  unsigned	index = GSIArrayCount(array);
+		      break;	// Already recorded
+		    }
+		}
+	      if (i == index)
+		{
+		  candidates[index++] = p;
+		}
+	    }
+	  total = index;
 
-			  while (index-- > 0)
+	  /* Now try to fire all the performers which existed when this
+	   * method was called.  We do not fire performers which are
+	   * scheduled after this, and we do not fire performers which
+	   * are fired in a nested run loop.
+	   */
+	  for (index = 0; index < total; index++)
+	    {
+	      GSRunLoopPerformer	*candidate = candidates[index];
+	      unsigned			modeIndex = myvars->modeCount;
+
+	      p = nil;	// No performer to fire found yet.
+
+	      /* Try to remove the candidate performer from all loops it
+	       * is present in.  We retain the first instance found.
+	       */
+	      while (modeIndex-- > 0)
+		{
+		  GSIArray	array = context->performers;
+		  unsigned	index = GSIArrayCount(array);
+
+		  context = myvars->contexts[modeIndex];
+		  array = context->performers;
+		  index = GSIArrayCount(array);
+
+		  while (index-- > 0)
+		    {
+		      if (GSIArrayItemAtIndex(array, index).obj == candidate)
+			{
+			  if (p)
 			    {
-			      if (GSIArrayItemAtIndex(array, index).obj == p)
-				{
-				  GSIArrayRemoveItemAtIndex(array, index);
-				  break;
-				}
+			      GSIArrayRemoveItemAtIndex(array, index);
 			    }
+			  else
+			    {
+			      p = candidate;
+			      GSIArrayRemoveItemAtIndexNoRelease(array, index);
+			    }
+			  break;
 			}
 		    }
+		}
 
+	      if (p)
+		{
 		  /* Finally, fire the request and release it using a pool
 		   * to prevent leaks (and ensure timely release of objects
 		   * autoreleased during the firing of the performer).
 		   */
-		  didFire = YES;
 		  ENTER_POOL
 		  [(GSRunLoopPerformer*)AUTORELEASE(p) fire];
 		  LEAVE_POOL
+		  found = YES;
 		}
 	    }
+	  GS_ENDITEMBUF() 
 	}
-      while (didFire);
     }
   return found;
 }
