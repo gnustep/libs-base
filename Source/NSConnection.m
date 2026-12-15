@@ -571,7 +571,10 @@ static NSLock	*cached_proxies_gate = nil;
 	      con = [self connectionWithReceivePort: recvPort
 					   sendPort: sendPort];
 	    }
-	  ASSIGNCOPY(GSIVar(con, _remoteName), n);
+	  if (con != nil)
+	    {
+	      ASSIGNCOPY(GSIVar(con, _remoteName), n);
+	    }
 	}
     }
   return con;
