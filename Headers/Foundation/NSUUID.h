@@ -55,6 +55,9 @@ GS_EXPORT_CLASS
 - (instancetype) initWithUUIDBytes: (gsuuid_t)bytes;
 - (NSString *) UUIDString;
 - (void) getUUIDBytes: (gsuuid_t)bytes;
+#if OS_API_VERSION(MAC_OS_VERSION_12_0, GS_API_LATEST)
+- (NSComparisonResult) compare: (NSUUID *)otherUUID;
+#endif
 
 @end
 

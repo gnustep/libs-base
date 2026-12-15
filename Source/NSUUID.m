@@ -117,6 +117,17 @@ static const int UUIDByteCount = 16;
   return (comparison == 0) ? YES : NO;
 }
 
+- (NSComparisonResult) compare: (NSUUID *)other
+{
+  int comparison = memcmp(self->uuid, other->uuid, UUIDByteCount);
+
+  if (comparison < 0)
+    {
+      return NSOrderedAscending;
+    }
+  return (comparison > 0) ? NSOrderedDescending : NSOrderedSame;
+}
+
 - (NSUInteger) hash
 {
   // more expensive than casting but that's not alignment-safe
