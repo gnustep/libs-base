@@ -918,19 +918,28 @@ bundle_object_name(NSString *path, NSString* executable)
     return path0;
 #if defined(_WIN32)
   /* If we couldn't find the binary, and we are on windows, and the name
-   * has no path extension, then let's try looking for a dll.
+   * has no path extension, then let's try looking for a dll, and for an
+   * application's exe.  (-pathExtension is empty, not nil, for a name
+   * without one.)
    */
-  if ([name pathExtension] == nil)
+  if ([[name pathExtension] length] == 0)
     {
-      if ([mgr isReadableFileAtPath:
-	[path2 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path2 stringByAppendingPathExtension: @"dll"];
-      else if ([mgr isReadableFileAtPath:
-	[path1 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path1 stringByAppendingPathExtension: @"dll"];
-      else if ([mgr isReadableFileAtPath:
-	[path0 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path0 stringByAppendingPathExtension: @"dll"];
+      NSEnumerator	*e = [[NSArray arrayWithObjects: @"dll", @"exe", nil]
+	objectEnumerator];
+      NSString		*ext;
+
+      while ((ext = [e nextObject]) != nil)
+	{
+	  if ([mgr isReadableFileAtPath:
+	    [path2 stringByAppendingPathExtension: ext]] == YES)
+	    return [path2 stringByAppendingPathExtension: ext];
+	  else if ([mgr isReadableFileAtPath:
+	    [path1 stringByAppendingPathExtension: ext]] == YES)
+	    return [path1 stringByAppendingPathExtension: ext];
+	  else if ([mgr isReadableFileAtPath:
+	    [path0 stringByAppendingPathExtension: ext]] == YES)
+	    return [path0 stringByAppendingPathExtension: ext];
+	}
     }
 #endif
   return path0;
