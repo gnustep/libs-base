@@ -353,13 +353,21 @@ GSPrivateTimeNow(void)
 #endif
 
 #else
-  SYSTEMTIME sys_time;
+  FILETIME		file_time;
+  ULARGE_INTEGER	ticks;
+
   /*
-   * Get current GMT time, convert to NSTimeInterval since reference date,
+   * Get current GMT time, in 100 nanosecond ticks since 1601, as precise as
+   * the system's clock is (GetSystemTime gives whole milliseconds, too
+   * coarse to time anything short), and convert to NSTimeInterval since
+   * reference date.  The ticks to the reference date are taken away before
+   * the conversion, which a double could not hold to the tick.
    */
-  GetSystemTime(&sys_time);
-  t = GSTime(sys_time.wDay, sys_time.wMonth, sys_time.wYear, sys_time.wHour,
-    sys_time.wMinute, sys_time.wSecond, sys_time.wMilliseconds);
+  GetSystemTimePreciseAsFileTime(&file_time);
+  ticks.LowPart = file_time.dwLowDateTime;
+  ticks.HighPart = file_time.dwHighDateTime;
+  t = (NSTimeInterval)(LONGLONG)(ticks.QuadPart - 126227808000000000ULL)
+    / (NSTimeInterval)10000000.0;
 #endif /* _WIN32 */
 
   return t;

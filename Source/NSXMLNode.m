@@ -272,6 +272,70 @@ ensure_oldNs(xmlNodePtr node)
   return newDoc;
 }
 
+/* Whether ns is declared on node, or on an element above it.
+ */
+static BOOL
+ns_declared_above(xmlNodePtr node, xmlNsPtr ns)
+{
+  if (node != NULL && node->type == XML_ATTRIBUTE_NODE)
+    {
+      node = node->parent;
+    }
+  for (; node != NULL && node->type == XML_ELEMENT_NODE; node = node->parent)
+    {
+      xmlNsPtr cur;
+
+      for (cur = node->nsDef; cur != NULL; cur = cur->next)
+        {
+          if (cur == ns)
+            {
+              return YES;
+            }
+        }
+    }
+  return NO;
+}
+
+/* Bind each node of a tree taken out of its document to a placeholder of
+ * the tree's new document, where its namespace was declared outside the
+ * tree: inserted again, the placeholder is resolved where it goes.
+ */
+static void
+keep_outside_ns(xmlNodePtr top, xmlNodePtr node, BOOL siblings)
+{
+  while (node != NULL)
+    {
+      if ((node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE)
+        && node->ns != NULL && !ns_declared_above(node, node->ns))
+        {
+          xmlNsPtr      ns;
+
+          ensure_oldNs(top);
+          for (ns = top->doc->oldNs; ns != NULL; ns = ns->next)
+            {
+              if (xmlStrEqual(ns->prefix, node->ns->prefix)
+                && xmlStrEqual(ns->href, node->ns->href))
+                {
+                  break;
+                }
+            }
+          if (ns == NULL)
+            {
+              ns = xmlNewNs(NULL, node->ns->href, node->ns->prefix);
+              ns->next = top->doc->oldNs->next;
+              top->doc->oldNs->next = ns;
+            }
+          node->ns = ns;
+        }
+      if (node->type == XML_ELEMENT_NODE)
+        {
+          keep_outside_ns(top, (xmlNodePtr)node->properties, YES);
+          keep_outside_ns(top, node->children, YES);
+        }
+      node = siblings ? node->next : NULL;
+    }
+}
+
 #if LIBXML_VERSION >= 20620 && LIBXML_VERSION < 21200
 static BOOL
 ns_in_scope(xmlNodePtr node, xmlNsPtr ns)
@@ -949,6 +1013,18 @@ isEqualTree(xmlNodePtr nodeA, xmlNodePtr nodeB)
 
                   ns1 = xmlSearchNs(parentNode->doc, parentNode, ns->prefix);
                   if (ns1 != NULL)
+                    {
+                      cleanup_namespaces(childNode, ns1);
+                      resolved = YES;
+                    }
+                }
+              else
+                {
+                  xmlNsPtr ns1;
+
+                  /* Bound to the same namespace declared where it goes. */
+                  ns1 = xmlSearchNs(parentNode->doc, parentNode, ns->prefix);
+                  if (ns1 != NULL && xmlStrEqual(ns1->href, ns->href))
                     {
                       cleanup_namespaces(childNode, ns1);
                       resolved = YES;
@@ -1640,6 +1716,55 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
   clearPrivatePointers(newNode);
 
   c = [c _initWithNode: newNode kind: internal->kind];
+  if (newNode->type == XML_ELEMENT_NODE || newNode->type == XML_ATTRIBUTE_NODE
+    || newNode->type == XML_TEXT_NODE || newNode->type == XML_CDATA_SECTION_NODE
+    || newNode->type == XML_COMMENT_NODE || newNode->type == XML_PI_NODE)
+    {
+      xmlNodePtr	original = [self _node];
+      xmlNsPtr		*link;
+
+      /* Out of the tree, the copy has a document of its own, as a detached
+       * node has: one inserted elsewhere gives that document up. */
+      if (newNode->doc != NULL)
+        {
+          GSIVar(c, detached) = xmlNewDoc((xmlChar *)"1.0");
+          setTreeDoc(newNode, GSIVar(c, detached));
+        }
+      else if (ensure_oldNs(newNode))
+        {
+          GSIVar(c, detached) = newNode->doc;
+        }
+
+      /* The declarations xmlCopyNode() made for namespaces declared above
+       * the original are no declarations of the copy: they are left to be
+       * resolved where the copy is inserted, as a detached node's are. */
+      link = &newNode->nsDef;
+      while (newNode->type == XML_ELEMENT_NODE && *link != NULL)
+        {
+          xmlNsPtr	cur = *link;
+          xmlNsPtr	own;
+
+          for (own = original->nsDef; own != NULL; own = own->next)
+            {
+              if (xmlStrEqual(own->prefix, cur->prefix)
+                && xmlStrEqual(own->href, cur->href))
+                {
+                  break;
+                }
+            }
+          if (own != NULL)
+            {
+              link = &cur->next;
+              continue;
+            }
+          *link = cur->next;
+          cur->next = NULL;
+          ensure_oldNs(newNode);
+          for (own = newNode->doc->oldNs; own->next != NULL; own = own->next)
+            ;
+          own->next = cur;
+        }
+    }
 
   GSIVar(c, options) = internal->options;
   if (nil != internal->objectValue)
@@ -1778,6 +1903,7 @@ execute_xpath(xmlNodePtr node, NSString *xpath_exp, NSDictionary *constants,
 	       */
               xmlUnlinkNode(theNode);
               setTreeDoc(theNode, internal->detached);
+              keep_outside_ns(theNode, theNode, NO);
             }
           else
             {
