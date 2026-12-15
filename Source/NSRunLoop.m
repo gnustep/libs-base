@@ -628,21 +628,22 @@ runRestore(GSRLInternal *loop)
       BOOL		didFire;
 
       ctxts[0] = context;
-      if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
-	{
-	  ctxts[1] = myvars->contexts[1];
-	}
-      else
-	{
-	  ctxts[1] = nil;
-	}
+      ctxts[1] = nil;
 
       /* Loop round as long as we have fired a performer (since the firing
        * of one performer could make another become eligible to fire).
+       * It's even possible that the current mode could be added to the set
+       * of common modes, so we also re-check whether we should include any
+       * performers set to fire in common modes.
        */
       do
 	{
 	  didFire = NO;
+
+	  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
+	    {
+	      ctxts[1] = myvars->contexts[1];
+	    }
 	  for (contextIndex = 0; contextIndex < 2; contextIndex++)
 	    {
 	      GSIArray	performers;
