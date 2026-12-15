@@ -336,6 +336,19 @@ typedef	struct {
 
 #  undef __OBJC_BOOL
 #  undef  BOOL
+/* <windows.h> keeps the 16-bit pointer qualifiers near and far as macros
+ * that expand to nothing (minwindef.h), so a program could not name a
+ * variable, a parameter or a selector's part near or far once it had
+ * imported Foundation.  They mean nothing to a 32 or 64 bit compiler; NEAR
+ * and FAR, which Windows' own headers still use, are kept and expand to
+ * nothing themselves.
+ */
+#  undef  near
+#  undef  far
+#  undef  NEAR
+#  define NEAR
+#  undef  FAR
+#  define FAR
 #endif
 
 /* Used to annotate callback functions with __stdcall on Windows. */
