@@ -1109,6 +1109,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   GSRunLoopCtxt	*context;
   GSMinHeap	*timerHeap;
   uint64_t	modeBit;
+  NSTimer	*t;
   unsigned      i;
 
   if ([timer isKindOfClass: [NSTimer class]] == NO
@@ -1145,6 +1146,14 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
     }
 
   timerHeap = context->timerHeap;
+
+  /* In case the loop is not being run in this mode, but timers are being
+   * added here and invalidated in another mode, remove old invalid timers.
+   */
+  while ((t = [timerHeap peek]) != nil && timerInvalidated(t))
+    {
+      [timerHeap drop];
+    }
 
   /* Timers can be scheduled in more than one mode, and if a timer fires
    * and repeats it will have updated its fire date.  That will leave it
