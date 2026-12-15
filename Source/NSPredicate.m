@@ -2473,11 +2473,30 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
     }
   if ([_obj isKindOfClass: [NSString class]])
     {
-      NSMutableString	*result = nil;
+      NSString		*string = (NSString *)_obj;
+      NSUInteger	length = [string length];
+      NSMutableString	*result;
+      NSUInteger	i;
 
-      /* Quote the result string as necessary.
+      /* Always a quoted literal: a bare word would read back as a key path.
        */
-      GSPropertyListMake(_obj, nil, NO, YES, 2, &result);
+      result = [NSMutableString stringWithCapacity: length + 2];
+      [result appendString: @"\""];
+      for (i = 0; i < length; i++)
+	{
+	  unichar	c = [string characterAtIndex: i];
+
+	  switch (c)
+	    {
+	      case '"':  [result appendString: @"\\\""]; break;
+	      case '\\': [result appendString: @"\\\\"]; break;
+	      case '\n': [result appendString: @"\\n"]; break;
+	      case '\r': [result appendString: @"\\r"]; break;
+	      case '\t': [result appendString: @"\\t"]; break;
+	      default:   [result appendFormat: @"%C", c]; break;
+	    }
+	}
+      [result appendString: @"\""];
       return result;
     }
   else if ([_obj isKindOfClass: [NSDate class]])
