@@ -1427,7 +1427,8 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
       if (len <= 0)
 	{
           if (WSAGetLastError()== WSAEINTR
-	    || WSAGetLastError()== WSAEWOULDBLOCK)
+	    || WSAGetLastError()== WSAEWOULDBLOCK
+	    || GetLastError() == ERROR_NO_DATA)
 	    {
 	      /*
 	       * Read would have blocked ... so try to get a single character
