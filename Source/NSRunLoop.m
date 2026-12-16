@@ -1598,12 +1598,18 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   [myvars->threadInfo fire];
 
   /* Find out how long we can wait before first limit date.
-   * If there are no input sources or timers, return immediately.
    */
   d = [self limitDateForMode: mode];
   if (nil == d)
     {
-      date = nil;	// immediate
+      /* As there are no input sources or timers, return immediately.
+       * We must NOT poll for events in this case: polling would give us
+       * system events such as libdispatch or inter-thread messaging,
+       * and we are not supposed to be handling them at this point.
+       */
+      runRestore(myvars);
+      RELEASE(arp);
+      return NO;
     }
 
   /* Use the earlier of the two dates we have (nil date is like distant past).
