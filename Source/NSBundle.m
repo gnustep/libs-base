@@ -883,7 +883,9 @@ static NSString *
 bundle_object_name(NSString *path, NSString* executable)
 {
   NSFileManager	*mgr = manager();
-  NSString	*name, *path0, *path1, *path2;
+  NSString	*name;
+  NSString	*paths[3];
+  int		index;
 
   if (executable)
     {
@@ -894,9 +896,13 @@ bundle_object_name(NSString *path, NSString* executable)
       if ([exepath isEqualToString: @""] == NO)
 	{
 	  if ([exepath isAbsolutePath] == YES)
-	    path = exepath;
+	    {
+	      path = exepath;
+	    }
 	  else
-	    path = [path stringByAppendingPathComponent: exepath];
+	    {
+	      path = [path stringByAppendingPathComponent: exepath];
+	    }
 	}
     }
   else
@@ -904,36 +910,47 @@ bundle_object_name(NSString *path, NSString* executable)
       name = [[path lastPathComponent] stringByDeletingPathExtension];
       path = [path stringByDeletingLastPathComponent];
     }
-  path0 = [path stringByAppendingPathComponent: name];
+  paths[0] = [path stringByAppendingPathComponent: name];
   path = [path stringByAppendingPathComponent: gnustep_target_dir];
-  path1 = [path stringByAppendingPathComponent: name];
+  paths[1] = [path stringByAppendingPathComponent: name];
   path = [path stringByAppendingPathComponent: library_combo];
-  path2 = [path stringByAppendingPathComponent: name];
+  paths[2] = [path stringByAppendingPathComponent: name];
 
-  if ([mgr isReadableFileAtPath: path2] == YES)
-    return path2;
-  else if ([mgr isReadableFileAtPath: path1] == YES)
-    return path1;
-  else if ([mgr isReadableFileAtPath: path0] == YES)
-    return path0;
+  for (index = 2; index >= 0; index--)
+    {
+      if ([mgr isReadableFileAtPath: paths[index]])
+	{
+	  return paths[index];
+	}
+    }
+
 #if defined(_WIN32)
   /* If we couldn't find the binary, and we are on windows, and the name
-   * has no path extension, then let's try looking for a dll.
+   * has no path extension, then let's try looking for a dll, and for an
+   * application's exe.  (-pathExtension is empty, not nil, for a name
+   * without one.)
    */
-  if ([name pathExtension] == nil)
+  if ([[name pathExtension] length] == 0)
     {
-      if ([mgr isReadableFileAtPath:
-	[path2 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path2 stringByAppendingPathExtension: @"dll"];
-      else if ([mgr isReadableFileAtPath:
-	[path1 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path1 stringByAppendingPathExtension: @"dll"];
-      else if ([mgr isReadableFileAtPath:
-	[path0 stringByAppendingPathExtension: @"dll"]] == YES)
-	return [path0 stringByAppendingPathExtension: @"dll"];
+      for (index = 2; index >= 0; index--)
+	{
+	  path = [paths[index] stringByAppendingPathExtension: @"dll"];
+	  if ([mgr isReadableFileAtPath: path])
+	    {
+	      return path;
+	    }
+	}
+      for (index = 2; index >= 0; index--)
+	{
+	  path = [paths[index] stringByAppendingPathExtension: @"exe"];
+	  if ([mgr isReadableFileAtPath: path])
+	    {
+	      return path;
+	    }
+	}
     }
 #endif
-  return path0;
+  return paths[0];
 }
 
 /* Construct a path from components */
