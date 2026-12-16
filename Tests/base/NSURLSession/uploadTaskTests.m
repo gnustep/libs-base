@@ -57,11 +57,35 @@ static NSData   *largeBodyContent;
 
 static LargeUploadRoute *largeUploadRoute;
 
+/* A body many times the size of libcurl's upload buffer: sent a buffer at
+ * a time, each after the socket can be written to again.  On Windows that
+ * was signalled once only, so the transfer stopped after its first buffer.
+ * Letters: the helper server reads a request as UTF-8 text. */
+static NSMutableData *hugeBodyContent;
+
+@interface HugeUploadRoute : NSObject
+- (NSData *)responseForRequest:(NSURLRequest *)req;
+@end
+
+@implementation HugeUploadRoute
+- (NSData *)responseForRequest:(NSURLRequest *)req
+{
+  PASS_EQUAL([req HTTPBody], hugeBodyContent,
+             "HTTPBody of 256 KB is correct");
+
+  return [@"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+          dataUsingEncoding:NSASCIIStringEncoding];
+}
+@end
+
+static HugeUploadRoute *hugeUploadRoute;
+
 static NSArray *
 createRoutes(Class routeClass)
 {
   Route *routeOKWithContent;
   Route *routeLargeUpload;
+  Route *routeHugeUpload;
   NSURL *routeOKWithContentURL;
   NSURL *routeLargeUploadURL;
 
@@ -82,8 +106,15 @@ createRoutes(Class routeClass)
           target:largeUploadRoute
         selector:@selector(responseForRequest:)];
 
+  hugeUploadRoute = [HugeUploadRoute new];
+  routeHugeUpload = [routeClass
+    routeWithURL:[NSURL URLWithString:@"/hugeUploadOK"]
+          method:@"POST"
+          target:hugeUploadRoute
+        selector:@selector(responseForRequest:)];
+
   return [NSArray arrayWithObjects:
-    routeOKWithContent, routeLargeUpload, nil];
+    routeOKWithContent, routeLargeUpload, routeHugeUpload, nil];
 }
 
 #if __has_feature(blocks)
@@ -134,6 +165,37 @@ testLargeUploadWithBlock(NSURL *baseURL)
   [dataTask resume];
   [uploadTask resume];
 }
+
+static void
+testHugeUploadWithBlock(NSURL *baseURL)
+{
+  NSURLSession         *session;
+  NSMutableURLRequest  *request;
+  NSURLSessionDataTask *dataTask;
+
+  expectedCountOfTasksToComplete += 1;
+
+  session = [NSURLSession sharedSession];
+  request = [NSMutableURLRequest
+    requestWithURL:[baseURL URLByAppendingPathComponent:@"hugeUploadOK"]];
+  [request setHTTPBody:hugeBodyContent];
+  [request setHTTPMethod:@"POST"];
+  [request setValue:@"text/plain"
+    forHTTPHeaderField:@"Content-Type"];
+
+  dataTask = [session dataTaskWithRequest:request
+                        completionHandler:^(NSData *data,
+                                            NSURLResponse *response,
+                                            NSError *error) {
+    PASS(nil == error && [(NSHTTPURLResponse *)response statusCode] == 200,
+         "a body of 256 KB was sent and answered");
+
+    [countLock lock];
+    currentCountOfCompletedTasks += 1;
+    [countLock unlock];
+  }];
+  [dataTask resume];
+}
 #endif
 
 int
@@ -171,6 +233,16 @@ main(int argc, char *argv[])
       [currentDirectory stringByAppendingString:@"/Resources/largeBody.txt"];
     largeBodyContent = [NSData dataWithContentsOfFile:largeBodyPath];
     PASS(nil != largeBodyContent, "can load %s", [largeBodyPath UTF8String]);
+    hugeBodyContent = [NSMutableData dataWithLength:256 * 1024];
+    {
+      uint8_t   *bytes = [hugeBodyContent mutableBytes];
+      NSUInteger i;
+
+      for (i = 0; i < [hugeBodyContent length]; i++)
+        {
+          bytes[i] = 'a' + (i * 7 + i / 251) % 26;
+        }
+    }
 
     httpServerClass = [bundle principalClass];
     routeClass = [bundle classNamed:@"Route"];
@@ -193,6 +265,7 @@ main(int argc, char *argv[])
     /* Call Test Functions here! */
 #if __has_feature(blocks)
     testLargeUploadWithBlock(baseURL);
+    testHugeUploadWithBlock(baseURL);
 #endif
 
     deadline = [NSDate dateWithTimeIntervalSinceNow:testTimeOut];

@@ -43,10 +43,10 @@
  * it is a macro of its own.
  */
 #if	defined(_WIN32)
-/* Maps a registered WSAEVENT back to its socket, since the run loop only
- * hands the event handle back to -receivedEvent:type:extra:forMode:.
+/* Maps a registered WSAEVENT back to its socket's SourceInfo, since the run
+ * loop only hands the event handle back to -receivedEvent:type:extra:forMode:.
  */
-#define	GS_NSURLSession_PLATFORM_IVARS	NSMapTable * _socketForEvent;
+#define	GS_NSURLSession_PLATFORM_IVARS	NSMapTable * _sourcesForEvent;
 #else
 #define	GS_NSURLSession_PLATFORM_IVARS
 #endif
@@ -204,6 +204,20 @@ timer_callback(CURLM * multi,      /* multi handle */
   return 0;
 }
 
+#if	defined(_WIN32)
+/* Whether a socket can be written to now, without waiting.  Asked by a
+ * send() of nothing, as libdispatch does, not by select(): when it cannot,
+ * the send() fails with WSAEWOULDBLOCK, and that is what has Windows
+ * record an FD_WRITE once it can.  A select() saying no leaves none to come
+ * when the last send() filled the buffer without failing.
+ */
+static BOOL
+socketIsWritable(curl_socket_t socket)
+{
+  return send(socket, "", 0, 0) == 0;
+}
+#endif
+
 /* CURLMOPT_SOCKETFUNCTION: libcurl requests socket monitoring using this
  * callback */
 static int
@@ -241,6 +255,7 @@ socket_callback(
                             what: what];
     }
 } /* socket_callback */
+
 
 // ########### Work thread trampoline
 
@@ -368,8 +383,8 @@ static NSURLSession * sharedSession = nil;
 
       internal->_timer = nil;
 #if	defined(_WIN32)
-      internal->_socketForEvent = NSCreateMapTable(
-	NSNonOwnedPointerMapKeyCallBacks, NSIntegerMapValueCallBacks, 0);
+      internal->_sourcesForEvent = NSCreateMapTable(
+	NSNonOwnedPointerMapKeyCallBacks, NSNonOwnedPointerMapValueCallBacks, 0);
 #endif
       /* A port keeps the work thread run loop from exiting when it has no
        * other input sources. */
@@ -725,7 +740,7 @@ static NSURLSession * sharedSession = nil;
               forMode: NSDefaultRunLoopMode
                   all: YES];
       WSAEventSelect(sources->socket, sources->event, 0);
-      NSMapRemove(internal->_socketForEvent, (void*)sources->event);
+      NSMapRemove(internal->_sourcesForEvent, (void*)sources->event);
       WSACloseEvent(sources->event);
       sources->event = WSA_INVALID_EVENT;
     }
@@ -834,14 +849,20 @@ static NSURLSession * sharedSession = nil;
                     type: ET_HANDLE
                  watcher: self
                  forMode: NSDefaultRunLoopMode];
-            NSMapInsert(internal->_socketForEvent, (void*)sources->event,
-              (void*)(intptr_t)socket);
+            NSMapInsert(internal->_sourcesForEvent, (void*)sources->event,
+              (void*)sources);
           }
         if (SOCKET_ERROR == WSAEventSelect(socket, sources->event, mask))
           {
             return -1;
           }
         sources->networkEvents = mask;
+        /* WSAEventSelect() clears what the socket had recorded, an FD_WRITE
+         * too, and none comes while it stays writable: asked instead. */
+        if (wantWrite && socketIsWritable(socket))
+          {
+            WSASetEvent(sources->event);
+          }
       }
   }
 #else
@@ -895,9 +916,15 @@ static NSURLSession * sharedSession = nil;
   int 		action = 0;
 
 #if	defined(_WIN32)
-  WSANETWORKEVENTS occurred;
+  WSANETWORKEVENTS	occurred;
+  struct SourceInfo	*sources;
 
-  socket = (curl_socket_t)(intptr_t)NSMapGet(internal->_socketForEvent, data);
+  sources = NSMapGet(internal->_sourcesForEvent, data);
+  if (NULL == sources)
+    {
+      return;
+    }
+  socket = sources->socket;
   if (0 == WSAEnumNetworkEvents(socket, (WSAEVENT)data, &occurred))
     {
       if (occurred.lNetworkEvents & (FD_READ | FD_ACCEPT | FD_OOB))
@@ -906,6 +933,17 @@ static NSURLSession * sharedSession = nil;
         action |= CURL_CSELECT_OUT;
       if (occurred.lNetworkEvents & FD_CLOSE)
         action |= CURL_CSELECT_IN;
+    }
+  /* FD_WRITE is an edge: Windows records it when the socket connects, and
+   * then only after a send() has failed with WSAEWOULDBLOCK.  libcurl sends
+   * a buffer at a time and waits to be told the socket is writable again,
+   * so a body larger than one buffer (an upload of 64 KB or more) never got
+   * past its first buffer until the server gave up on it.  While libcurl
+   * wants to write, the socket is asked whether it can be written to. */
+  if ((sources->networkEvents & FD_WRITE) && !(action & CURL_CSELECT_OUT)
+    && socketIsWritable(socket))
+    {
+      action |= CURL_CSELECT_OUT;
     }
 #else
   socket = (curl_socket_t)(intptr_t)data;
@@ -917,6 +955,17 @@ static NSURLSession * sharedSession = nil;
 
   curl_multi_socket_action(internal->_multiHandle, socket, action,
     &internal->_stillRunning);
+#if	defined(_WIN32)
+  /* Still wanting to write, and able to: no FD_WRITE will come for it, so
+   * the event is set and this is called again (libcurl may have removed the
+   * socket meanwhile: its SourceInfo is looked up again). */
+  sources = NSMapGet(internal->_sourcesForEvent, data);
+  if (sources != NULL && (sources->networkEvents & FD_WRITE)
+    && socketIsWritable(sources->socket))
+    {
+      WSASetEvent((WSAEVENT)data);
+    }
+#endif
   [self _checkForCompletion];
 
   /* When internal->_stillRunning reaches zero, all transfers are complete/done
@@ -1354,9 +1403,9 @@ static NSURLSession * sharedSession = nil;
       curl_multi_cleanup(internal->_multiHandle);
 
 #if	defined(_WIN32)
-      if (internal->_socketForEvent != NULL)
+      if (internal->_sourcesForEvent != NULL)
 	{
-	  NSFreeMapTable(internal->_socketForEvent);
+	  NSFreeMapTable(internal->_sourcesForEvent);
 	}
 #endif
 
