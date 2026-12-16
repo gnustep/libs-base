@@ -1561,8 +1561,15 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
       if ([leftResult isKindOfClass:stringClass] &&
           [rightResult isKindOfClass:stringClass])
         {
-          comparisonResult = [leftResult compare:rightResult
-                                         options:compareOptions];
+          if (0 == _options)
+            {
+              comparisonResult = [leftResult compare: rightResult];
+            }
+          else
+            {
+              comparisonResult = [leftResult compare: rightResult
+                                             options: compareOptions];
+            }
         }
       else if ([leftResult respondsToSelector:@selector(compare:)]
         && [leftResult methodForSelector: @selector(compare:)]
