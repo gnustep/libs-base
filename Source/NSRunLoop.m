@@ -131,6 +131,7 @@ static NSDate	*theFuture = nil;
   id		target;
   id		argument;
   unsigned	order;
+  BOOL		invalidated;
 }
 
 - (void) fire;
@@ -151,8 +152,13 @@ static NSDate	*theFuture = nil;
 
 - (void) fire
 {
+  if (invalidated)
+    {
+      return;
+    }
   NS_DURING
     {
+      invalidated = YES;
       [target performSelector: selector withObject: argument];
     }
   NS_HANDLER
@@ -617,6 +623,10 @@ runRestore(GSRLInternal *loop)
     }
 }
 
+/* This method should be called once per loop iteratiion, before the loop
+ * blocks (to match OSX behavior).  Performers scheduled after this starts
+ * should therefore be fired during the next run loop iteration.
+ */
 - (BOOL) _checkPerformers: (GSRunLoopCtxt*)context
 {
   BOOL	found = NO;	// Set this if one or more performer fired.
@@ -642,9 +652,10 @@ runRestore(GSRLInternal *loop)
 
       if (total > 0)
 	{
+	  unsigned		i;
 	  unsigned		index;
-	  unsigned		commonIndex;
 	  GSRunLoopPerformer	*p;
+	  CREATE_AUTORELEASE_POOL(arp);
 	  GS_BEGINITEMBUF(candidates, total, GSRunLoopPerformer*) 
 
 	  /* Accumulate all the potential performers into a buffer.  We do not
@@ -656,29 +667,12 @@ runRestore(GSRLInternal *loop)
 	   */
 	  for (index = 0; index < mineCount; index++)
 	    {
-	      candidates[index] = GSIArrayItemAtIndex(mine, index).obj;
+	      candidates[index] = RETAIN(GSIArrayItemAtIndex(mine, index).obj);
 	    }
-	  for (commonIndex = 0; commonIndex < commonCount; commonIndex++)
+	  for (i = 0; i < commonCount; i++)
 	    {
-	      unsigned	i;
-
-	      p = GSIArrayItemAtIndex(common, commonIndex).obj;
-	      /* A common mode performer may already have been added from the
-	       * current mode so we have to check for (and avoid) duplication.
-	       */
-	      for (i = 0; i < index; i++)
-		{
-		  if (candidates[i] == p)
-		    {
-		      break;	// Already recorded
-		    }
-		}
-	      if (i == index)
-		{
-		  candidates[index++] = p;
-		}
+	      candidates[index++] = RETAIN(GSIArrayItemAtIndex(common, i).obj);
 	    }
-	  total = index;
 
 	  /* Now try to fire all the performers which existed when this
 	   * method was called.  We do not fire performers which are
@@ -687,54 +681,45 @@ runRestore(GSRLInternal *loop)
 	   */
 	  for (index = 0; index < total; index++)
 	    {
-	      GSRunLoopPerformer	*candidate = candidates[index];
-	      unsigned			modeIndex = myvars->modeCount;
+	      IF_NO_ARC( if (index % 1000 == 999) [arp emptyPool]; )
+	      p = candidates[index];
 
-	      p = nil;	// No performer to fire found yet.
-
-	      /* Try to remove the candidate performer from all loops it
-	       * is present in.  We retain the first instance found.
-	       */
-	      while (modeIndex-- > 0)
+	      if (NO == p->invalidated)
 		{
-		  GSIArray	array = context->performers;
-		  unsigned	index = GSIArrayCount(array);
+		  unsigned	modeIndex = myvars->modeCount;
 
-		  context = myvars->contexts[modeIndex];
-		  array = context->performers;
-		  index = GSIArrayCount(array);
-
-		  while (index-- > 0)
+		  /* Try to remove the candidate performer from all loops it
+		   * is present in.  We retain the first instance found.
+		   */
+		  while (modeIndex-- > 0)
 		    {
-		      if (GSIArrayItemAtIndex(array, index).obj == candidate)
+		      GSIArray	array;
+
+		      context = myvars->contexts[modeIndex];
+		      array = context->performers;
+		      i = GSIArrayCount(array);
+
+		      while (i-- > 0)
 			{
-			  if (p)
+			  if (GSIArrayItemAtIndex(array, i).obj == p)
 			    {
-			      GSIArrayRemoveItemAtIndex(array, index);
+			      GSIArrayRemoveItemAtIndex(array, i);
+			      break;
 			    }
-			  else
-			    {
-			      p = candidate;
-			      GSIArrayRemoveItemAtIndexNoRelease(array, index);
-			    }
-			  break;
 			}
 		    }
-		}
 
-	      if (p)
-		{
 		  /* Finally, fire the request and release it using a pool
 		   * to prevent leaks (and ensure timely release of objects
 		   * autoreleased during the firing of the performer).
 		   */
-		  ENTER_POOL
-		  [(GSRunLoopPerformer*)AUTORELEASE(p) fire];
-		  LEAVE_POOL
+		  [p fire];
 		  found = YES;
 		}
+	      RELEASE(p);
 	    }
 	  GS_ENDITEMBUF() 
+	  RELEASE(arp);
 	}
     }
   return found;
@@ -1500,21 +1485,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	{
 	  NSDebugMLLog(@"NSRunLoop",
 	    @"no inputs or timers in mode %@", mode);
-#if 0
-	  GSPrivateNotifyASAP(context->mode);
-	  GSPrivateNotifyIdle(context->mode);
-	  /* Pause until the limit date or until we might have
-	   * a method to perform in this thread.
-	   */
-	  [GSRunLoopCtxt awakenedBefore: nil];
-	  [myvars->threadInfo fire];
-	  [self _checkPerformers: context];
-	  GSPrivateNotifyASAP(context->mode);
-	  [_contextStack removeObjectIdenticalTo: context];
-	  runRestore(myvars);
-	  [arp drain];
-	  NS_VOIDRETURN;
-#endif
 	}
       else
 	{
@@ -1563,7 +1533,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  GSPrivateNotifyIdle(context->mode);
 	}
       [myvars->threadInfo fire];
-      [self _checkPerformers: context];
       GSPrivateNotifyASAP(context->mode);
       [context endPoll];
 
@@ -1618,7 +1587,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
    */
   GSPrivateNotifyASAP(mode);
   [myvars->threadInfo fire];
-  [self _checkPerformers: context];
 
   /* Find out how long we can wait before first limit date.
    * If there are no input sources or timers, return immediately.
@@ -1626,9 +1594,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   d = [self limitDateForMode: mode];
   if (nil == d)
     {
-      runRestore(myvars);
-      RELEASE(arp);
-      return NO;
+      date = nil;	// immediate
     }
 
   /* Use the earlier of the two dates we have (nil date is like distant past).
@@ -1767,6 +1733,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  p = GSIArrayItemAtIndex(performers, count).obj;
 	  if (p->target == target)
 	    {
+	      p->invalidated = YES;
 	      GSIArrayRemoveItemAtIndex(performers, count);
 	    }
 	}
@@ -1800,6 +1767,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  if (p->target == target && sel_isEqual(p->selector, aSelector)
 	    && (p->argument == argument || [p->argument isEqual: argument]))
 	    {
+	      p->invalidated = YES;
 	      GSIArrayRemoveItemAtIndex(performers, count);
 	    }
 	}
