@@ -1082,6 +1082,46 @@ pty_slave(const char* name)
 @end
 
 #ifdef _WIN32
+/* Whether the program at path is a Windows GUI program: its PE header's
+ * subsystem.  A GUI program creates its own windows, and the show state a
+ * parent puts in STARTUPINFO applies to the first of them.
+ */
+static BOOL
+GSIsWindowsGUIProgram(const wchar_t *path)
+{
+  HANDLE		file;
+  IMAGE_DOS_HEADER	dos;
+  DWORD			signature;
+  BYTE			headers[sizeof(IMAGE_FILE_HEADER) + 70];
+  DWORD			got;
+  BOOL			gui = NO;
+
+  file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+    NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (file == INVALID_HANDLE_VALUE)
+    {
+      return NO;
+    }
+  if (ReadFile(file, &dos, sizeof(dos), &got, NULL) && got == sizeof(dos)
+    && dos.e_magic == IMAGE_DOS_SIGNATURE
+    && SetFilePointer(file, dos.e_lfanew, NULL, FILE_BEGIN)
+      != INVALID_SET_FILE_POINTER
+    && ReadFile(file, &signature, sizeof(signature), &got, NULL)
+    && got == sizeof(signature) && signature == IMAGE_NT_SIGNATURE
+    && ReadFile(file, headers, sizeof(headers), &got, NULL)
+    && got == sizeof(headers))
+    {
+      /* Subsystem is at offset 68 of the optional header, PE32 and PE32+.  */
+      WORD	subsystem;
+
+      memcpy(&subsystem, headers + sizeof(IMAGE_FILE_HEADER) + 68,
+	sizeof(subsystem));
+      gui = (subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI);
+    }
+  CloseHandle(file);
+  return gui;
+}
+
 @implementation NSConcreteWindowsTask
 
 BOOL
@@ -1418,10 +1458,14 @@ quotedFromString(NSString *aString)
     }
   hErr = start_info.hStdError;
 
-  /* Tell the system not to show a window for the subtask.
+  /* Tell the system not to show a window for the subtask, unless it is a
+   * GUI program: then the show state would hide its first window.
    */
-  start_info.wShowWindow = SW_HIDE;
-  start_info.dwFlags |= STARTF_USESHOWWINDOW;
+  if (GSIsWindowsGUIProgram(wexecutable) == NO)
+    {
+      start_info.wShowWindow = SW_HIDE;
+      start_info.dwFlags |= STARTF_USESHOWWINDOW;
+    }
 
   /* Make the handles inheritable only temporarily while launching the
    * child task.  This section must be lock protected so we don't have

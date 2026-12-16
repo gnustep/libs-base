@@ -23,6 +23,19 @@ testenvvar_OBJC_FILES = testenvvar.m
 
 testsimple_OBJC_FILES = testsimple.m
 
+# Windows: how a task was started (STARTUPINFO), as a console program and
+# as a GUI program (guiShown.m).
+ifneq ($(filter mingw% windows%,$(GNUSTEP_TARGET_OS)),)
+TOOL_NAME += startupinfo startupinfogui
+startupinfo_C_FILES = startupinfo.c
+startupinfogui_C_FILES = startupinfo.c
+ifeq ($(GNUSTEP_TARGET_OS), windows)
+startupinfogui_LDFLAGS += -Wl,-subsystem:windows -Wl,-entry:mainCRTStartup
+else
+startupinfogui_LDFLAGS += -mwindows
+endif
+endif
+
 -include GNUmakefile.preamble
 include $(GNUSTEP_MAKEFILES)/tool.make
 -include GNUmakefile.postamble
