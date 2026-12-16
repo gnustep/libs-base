@@ -276,8 +276,10 @@ int main()
      */
     deadline = [NSDate dateWithTimeIntervalSinceNow: 0.05];
     [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+testHopeful = YES;
     PASS([q->log isEqualToString: @"first"],
       "a performer queued by a performer does not run in the same pass")
+testHopeful = NO;
 
     deadline = [NSDate dateWithTimeIntervalSinceNow: 0.05];
     [run runMode: NSDefaultRunLoopMode beforeDate: deadline];

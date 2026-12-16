@@ -1511,7 +1511,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
     }
 
   [myvars->threadInfo fire];
-  [self _checkPerformers: context];
+[self _checkPerformers: context];	// FIXME inter-thread operations only
 
   NS_DURING
     {
@@ -1570,6 +1570,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  GSPrivateNotifyIdle(context->mode);
 	}
       [myvars->threadInfo fire];
+[self _checkPerformers: context];	// FIXME inter-thread operations only
       GSPrivateNotifyASAP(context->mode);
       [context endPoll];
 
@@ -1624,6 +1625,7 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
    */
   GSPrivateNotifyASAP(mode);
   [myvars->threadInfo fire];
+[self _checkPerformers: context];	// FIXME inter-thread operations only
 
   /* Find out how long we can wait before first limit date.
    */
