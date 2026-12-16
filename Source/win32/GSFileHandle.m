@@ -1075,6 +1075,27 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
     }
 }
 
+/* A standard stream that is a console's (a character device): one that is
+ * a pipe or a file (redirected, or a child's that a parent gave it) is
+ * read and written as any other, and as bytes.  The C runtime opens the
+ * standard streams in text mode, which writes each \n as \r\n and reads
+ * each \r\n as \n: a protocol spoken over them (one framed by
+ * Content-Length, as a language server's or a debug adapter's) would not
+ * be what was sent.
+ */
+static BOOL
+isConsole(int descriptor)
+{
+  HANDLE	h = (HANDLE)_get_osfhandle(descriptor);
+
+  if (h != INVALID_HANDLE_VALUE && GetFileType(h) == FILE_TYPE_CHAR)
+    {
+      return YES;
+    }
+  _setmode(descriptor, O_BINARY);
+  return NO;
+}
+
 - (id) initWithStandardError
 {
   GSFileHandle	*unused = nil;
@@ -1091,7 +1112,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
       if (self)
         {
           readOK = NO;
-          isStandardStream = YES;
+          isStandardStream = isConsole(2);
           fh_stderr = RETAIN(self);
         }
     }
@@ -1116,7 +1137,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
       if (self)
         {
           writeOK = NO;
-          isStandardStream = YES;
+          isStandardStream = isConsole(0);
           isStandardInput = YES;
           fh_stdin = RETAIN(self);
         }
@@ -1142,7 +1163,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
       if (self)
         {
           readOK = NO;
-          isStandardStream = YES;
+          isStandardStream = isConsole(1);
           fh_stdout = RETAIN(self);
         }
     }
@@ -2267,6 +2288,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
               [readInfo setObject: s forKey: GSFileHandleNotificationError];
 
               NSLog(@"%@", s);
+              [self postReadNotification];
               return;
             }
           else if (bytes == 0)
