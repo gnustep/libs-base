@@ -4,7 +4,6 @@
 #include <math.h>
 
 #ifdef GNUSTEP
-# include "config.h"
 # if GS_USE_ICU == 1
 #  if defined(HAVE_ICU_H)
 #   include <icu.h>
