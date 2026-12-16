@@ -22,6 +22,7 @@ int main()
   NSPipe		*output;
   NSData		*data;
   NSString		*read;
+  int			status;
 
   START_SET("NSFileHandle standard input from a pipe")
 
@@ -49,7 +50,9 @@ int main()
 
   PASS_EQUAL(read, @"hello\r\n\r\nworld\n",
     "what was written to its pipe is read, and written back, byte for byte")
-  PASS([task terminationStatus] == 0, "and it ends as having read it")
+  status = [task terminationStatus];
+  NSLog(@"Termination status %d", status);
+  PASS(0 == status, "and it ends as having read it")
 
   END_SET("NSFileHandle standard input from a pipe")
   [arp release];
