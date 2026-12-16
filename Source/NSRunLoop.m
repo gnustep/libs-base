@@ -634,10 +634,10 @@ runRestore(GSRLInternal *loop)
   if (context != nil)
     {
       GSIArray		mine = context->performers;
-      unsigned		mineCount = GSIArrayCount(mine);
-      unsigned		total = mineCount;
+      unsigned		mc = GSIArrayCount(mine);
+      unsigned		total = mc;
       GSIArray		common = NULL;
-      unsigned		commonCount = 0;
+      unsigned		cc = 0;
 
       /* If this context/mode is a member of the common modes set, we must
        * also fire performers which were scheduled to fire in common modes
@@ -646,14 +646,15 @@ runRestore(GSRLInternal *loop)
       if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
 	{
 	  common = myvars->contexts[1]->performers;
-	  commonCount += GSIArrayCount(common);
-	  total += commonCount;
+	  cc = GSIArrayCount(common);
+	  total += cc;
 	}
 
       if (total > 0)
 	{
-	  unsigned		i;
-	  unsigned		index;
+	  unsigned		mi = 0;
+	  unsigned		ci = 0;
+	  unsigned		index = 0;
 	  GSRunLoopPerformer	*p;
 	  CREATE_AUTORELEASE_POOL(arp);
 	  GS_BEGINITEMBUF(candidates, total, GSRunLoopPerformer*) 
@@ -663,15 +664,41 @@ runRestore(GSRLInternal *loop)
 	   * a performer could schedule another performer resulting in a loop).
 	   * We also cannot unconditionaly fire these performers because one
 	   * performer may run the loop causng other performers to fire and
-	   * if we unconditionally fired them all we woudl get duplicates.
+	   * if we unconditionally fired them all we would get duplicates.
+	   * Performers are ordered, so when combining those from the current
+	   * mode with those from common modes, we must maintain that.
 	   */
-	  for (index = 0; index < mineCount; index++)
+	  while (index < total)
 	    {
-	      candidates[index] = RETAIN(GSIArrayItemAtIndex(mine, index).obj);
-	    }
-	  for (i = 0; i < commonCount; i++)
-	    {
-	      candidates[index++] = RETAIN(GSIArrayItemAtIndex(common, i).obj);
+	      if (ci >= cc)
+		{
+	          p = GSIArrayItemAtIndex(mine, mi).obj;
+		  mi++;
+		}
+	      else if (mi >= mc)
+		{
+	          p = GSIArrayItemAtIndex(common, ci).obj;
+		  ci++;
+		}
+	      else
+		{
+		  GSRunLoopPerformer	*m;
+		  GSRunLoopPerformer	*c;
+
+		  m = GSIArrayItemAtIndex(mine, mi).obj;
+		  c = GSIArrayItemAtIndex(common, ci).obj;
+		  if (c->order < m->order)
+		    {
+		      p = c;
+		      ci++;
+		    }
+		  else
+		    {
+		      p = m;
+		      mi++;
+		    }
+		}
+	      candidates[index++] = RETAIN(p);
 	    }
 
 	  /* Now try to fire all the performers which existed when this
@@ -694,6 +721,7 @@ runRestore(GSRLInternal *loop)
 		  while (modeIndex-- > 0)
 		    {
 		      GSIArray	array;
+		      unsigned	i;
 
 		      context = myvars->contexts[modeIndex];
 		      array = context->performers;

@@ -288,33 +288,76 @@ int main()
   END_SET("NSRunLoop performer scheduling semantics")
 
   START_SET("NSRunLoop common-mode performers")
-  {
-    NSRunLoop *run = [NSRunLoop currentRunLoop];
-    NSMutableString *log = [NSMutableString new];
-    NSArray *modes = [NSArray arrayWithObjects:
-                       NSDefaultRunLoopMode, NSRunLoopCommonModes, nil];
-    NSDate *deadline;
 
-    /*
-     * Schedule one callback for the concrete mode and one for the common
-     * modes pseudo-mode, then execute the concrete default mode.  The common
-     * modes performer should be eligible in that mode as well.
-     */
-    [run performSelector: @selector(appendString:)
-                  target: log argument: @"specific" order: 10
-                   modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
-    [run performSelector: @selector(appendString:)
-                  target: log argument: @"common" order: 20
-                   modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+  NSRunLoop		*run = [NSRunLoop currentRunLoop];
+  NSMutableString	*log = [NSMutableString new];
+  NSDate		*deadline;
 
-    deadline = [NSDate dateWithTimeIntervalSinceNow: 0.1];
-    [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+  /*
+   * Schedule one callback for the concrete mode and one for the common
+   * modes pseudo-mode, then execute the concrete default mode.  The common
+   * modes performer should be eligible in that mode as well.
+   */
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"specific" order: 10
+		 modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"common" order: 20
+		 modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
 
-    PASS([log isEqualToString: @"specificcommon"],
-      "a common-modes performer and a specific-mode performer both fire"
-      " when running that specific mode")
-    DESTROY(log);
-  }
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 0.1];
+  [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+
+  PASS([log isEqualToString: @"specificcommon"],
+    "a common-modes performer and a specific-mode performer both fire"
+    " when running that specific mode")
+
+  /* Common-mode performer has the lower order, despite being
+   * registered after the default-mode performer. */
+  [log setString: @""];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"B" order: 20
+		 modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"A" order: 10
+		 modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 0.1];
+  [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+  PASS([log isEqualToString: @"AB"],
+    "common-mode performer with lower order executes first")
+
+  /* Default-mode performer has the lower order, despite being
+   * registered after the common-mode performer. */
+  [log setString: @""];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"B" order: 20
+		 modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"A" order: 10
+		 modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 0.1];
+  [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+  PASS([log isEqualToString: @"AB"],
+    "default-mode performer with lower order executes first")
+
+  /* Three performers registered in reverse execution order,
+   * with the middle performer scheduled in common modes. */
+  [log setString: @""];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"C" order: 30
+		 modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"B" order: 20
+		 modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+  [run performSelector: @selector(appendString:)
+		target: log argument: @"A" order: 10
+		 modes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 0.1];
+  [run runMode: NSDefaultRunLoopMode beforeDate: deadline];
+  PASS([log isEqualToString: @"ABC"],
+    "three performers are ordered across default and common modes")
+  DESTROY(log);
+
   END_SET("NSRunLoop common-mode performers")
 
   return 0;
