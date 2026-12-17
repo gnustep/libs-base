@@ -206,7 +206,7 @@ static SEL	remSel;
 - (id) copyWithZone: (NSZone*)zone
 {
   NSOrderedSet	*copy = [NSOrderedSet_concrete_class allocWithZone: zone];
-  return [copy initWithOrderedSet: self copyItems: YES];
+  return [copy initWithOrderedSet: self copyItems: NO];
 }
 
 - (id) mutableCopyWithZone: (NSZone*)zone
