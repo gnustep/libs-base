@@ -15,7 +15,6 @@
 
 int main()
 {
-  NSAutoreleasePool	*arp = [NSAutoreleasePool new];
   NSString		*path;
   NSTask		*task;
   NSPipe		*input;
@@ -55,6 +54,6 @@ int main()
   PASS(0 == status, "and it ends as having read it")
 
   END_SET("NSFileHandle standard input from a pipe")
-  [arp release];
+ 
   return 0;
 }

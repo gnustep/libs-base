@@ -15,6 +15,11 @@
 @end
 
 @implementation	Reader
+- (void) dealloc
+{
+  DESTROY(got);
+  DEALLOC
+}
 - (void) read: (NSNotification *)n
 {
   got = RETAIN([[n userInfo] objectForKey: NSFileHandleNotificationDataItem]);
@@ -25,11 +30,11 @@
 int
 main(int argc, char **argv)
 {
+  int			status;
   ENTER_POOL
   NSFileHandle		*input = [NSFileHandle fileHandleWithStandardInput];
   Reader		*reader = AUTORELEASE([Reader new]);
   NSDate		*limit = [NSDate dateWithTimeIntervalSinceNow: 5.0];
-  int			status;
 
   [[NSNotificationCenter defaultCenter] addObserver: reader
     selector: @selector(read:)
