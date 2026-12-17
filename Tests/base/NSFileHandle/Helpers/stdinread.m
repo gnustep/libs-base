@@ -15,6 +15,11 @@
 @end
 
 @implementation	Reader
+- (void) dealloc
+{
+  DESTROY(got);
+  DEALLOC
+}
 - (void) read: (NSNotification *)n
 {
   got = RETAIN([[n userInfo] objectForKey: NSFileHandleNotificationDataItem]);
@@ -25,7 +30,8 @@
 int
 main(int argc, char **argv)
 {
-  NSAutoreleasePool	*arp = [NSAutoreleasePool new];
+  int			status;
+  ENTER_POOL
   NSFileHandle		*input = [NSFileHandle fileHandleWithStandardInput];
   Reader		*reader = AUTORELEASE([Reader new]);
   NSDate		*limit = [NSDate dateWithTimeIntervalSinceNow: 5.0];
@@ -44,6 +50,7 @@ main(int argc, char **argv)
     {
       [[NSFileHandle fileHandleWithStandardOutput] writeData: reader->got];
     }
-  [arp release];
-  return [reader->got length] > 0 ? 0 : 1;
+  status = [reader->got length] > 0 ? 0 : 1;
+  LEAVE_POOL
+  return status;
 }

@@ -3030,7 +3030,11 @@ fi
 #--------------------------------------------------------------------
 # This needed by NSString for handling of %@ printf directive.
 #--------------------------------------------------------------------
-AC_CHECK_FUNCS(register_printf_specifier)
+# Some systems export register_printf_specifier without declaring it in printf.h.
+AC_CHECK_DECL([register_printf_specifier],
+  [AC_CHECK_FUNCS(register_printf_specifier)], [],
+  [[#include <stdio.h>
+#include <printf.h>]])
 AC_CHECK_FUNC(register_printf_function, register_printf=1,
 register_printf=0)
 if test $register_printf = 1; then

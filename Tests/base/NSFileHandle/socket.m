@@ -33,7 +33,7 @@ NSFileHandle *rFH = nil;
 @interface Handler : NSObject
 @end
 @implementation Handler
-- (id)init
+- (id) init
 {
   if ((self = [super init]))
     {
@@ -45,7 +45,7 @@ NSFileHandle *rFH = nil;
     }
   return self;
 }
-- (void)connect:(NSNotification *)notif
+- (void) connect:(NSNotification *)notif
 {
   NSDictionary *d = [notif userInfo];
 NSLog(@"%@", notif);
@@ -55,8 +55,8 @@ NSLog(@"%@", notif);
 
 int main()
 {
-  NSAutoreleasePool     *arp = [NSAutoreleasePool new];
-  Handler               *h;
+  ENTER_POOL
+  Handler		*h;
   NSFileHandle          *sFH;
   NSFileHandle          *cFH;
   NSData                *wData;
@@ -97,7 +97,7 @@ int main()
   PASS([wData isEqual: rData],
        "NSFileHandle -writeData:/-availableData match with socket");
 
-  [arp release]; arp = nil;
+  LEAVE_POOL
   return 0;
 }
 #else
