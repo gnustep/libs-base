@@ -66,8 +66,8 @@ int main(void)
     errorDescription: NULL], "parsing permits null output pointers")
 
   testHopeful = YES;
-  PASS([formatter localizedStringFromTimeInterval: 1] == nil,
-    "formatting is unavailable without ICU 57 or later")
+  PASS([formatter localizedStringFromTimeInterval: 1] != nil,
+    "formatting is available")
   testHopeful = NO;
 
   if (testPassed)
