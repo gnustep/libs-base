@@ -1467,6 +1467,11 @@ static NSUInteger	urlAlign;
   return dscr;
 }
 
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
   if ([aCoder allowsKeyedCoding])
@@ -1493,8 +1498,9 @@ static NSUInteger	urlAlign;
 
   if ([aCoder allowsKeyedCoding])
     {
-      base = [aCoder decodeObjectForKey: @"NS.base"];
-      rel = [aCoder decodeObjectForKey: @"NS.relative"];
+      base = [aCoder decodeObjectOfClass: [NSURL class] forKey: @"NS.base"];
+      rel = [aCoder decodeObjectOfClass: [NSString class]
+				 forKey: @"NS.relative"];
     }
   else
     {

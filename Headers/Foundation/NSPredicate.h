@@ -42,7 +42,7 @@ DEFINE_BLOCK_TYPE(GSBlockPredicateBlock, BOOL, id, GS_GENERIC_CLASS(NSDictionary
 #endif
 
 GS_EXPORT_CLASS
-@interface NSPredicate : NSObject <NSCoding, NSCopying>
+@interface NSPredicate : NSObject <NSCopying, NSSecureCoding>
 
 + (NSPredicate *) predicateWithFormat: (NSString *)format, ...;
 + (NSPredicate *) predicateWithFormat: (NSString *)format
@@ -62,6 +62,13 @@ GS_NON_PORTABLE(please contribute similar portable method);
 - (BOOL) evaluateWithObject: (id)object
 	  substitutionVariables: 
 	  (GS_GENERIC_CLASS(NSDictionary,NSString*,id)*)variables;
+#endif
+#if OS_API_VERSION(MAC_OS_X_VERSION_10_9, GS_API_LATEST)
+/** A predicate read with secure coding raises if it is evaluated before
+ * this is sent to it.  Sending it to a predicate allows evaluation of its
+ * subpredicates and expressions as well.
+ */
+- (void) allowEvaluation;
 #endif
 @end
 

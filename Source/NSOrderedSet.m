@@ -119,6 +119,11 @@ static SEL	remSel;
   return NSOrderedSet_abstract_class;
 }
 
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
 // NSCoding
 - (instancetype) initWithCoder: (NSCoder *)coder
 {
