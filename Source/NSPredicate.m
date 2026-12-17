@@ -3487,7 +3487,7 @@ do { \
   collection = [_collection expressionValueWithObject: object context: context];
   if (nil == collection)
     {
-      return [NSArray array];
+      return nil;
     }
   if (NO == [collection respondsToSelector: @selector(objectEnumerator)])
     {
