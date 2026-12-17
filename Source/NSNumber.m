@@ -46,6 +46,7 @@
 #import "Foundation/NSDecimalNumber.h"
 #import "Foundation/NSException.h"
 #import "Foundation/NSValue.h"
+#import "GSPrivate.h"
 #if __has_include(<objc/runtime.h>)
 #  include <objc/runtime.h>
 #endif
@@ -74,8 +75,8 @@
 #define	GS_HASH_MODULUS	(((NSUInteger)1 << GS_HASH_BITS) - 1)
 #define	GS_HASH_INF	((NSUInteger)314159)
 
-static NSUInteger
-GSHashDouble(double value)
+NSUInteger
+GSPrivateHashDouble(double value)
 {
   int		e, sign;
   double	m;
@@ -798,7 +799,7 @@ static NSBoolNumber *boolN;		// Boolean NO (integer 0)
 
 - (NSUInteger) hash
 {
-  return GSHashDouble([self doubleValue]);
+  return GSPrivateHashDouble([self doubleValue]);
 }
 
 - (NSString*) stringValue
