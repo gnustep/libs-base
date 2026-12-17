@@ -275,6 +275,7 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
   xmlNodePtr	theNode = internal->node.node;
   xmlAttrPtr	attr = (xmlAttrPtr)[attribute _node];
   xmlAttrPtr	oldAttr;
+  xmlDocPtr	own = NULL;
   NSString	*aName;
 
   if (nil != [attribute parent])
@@ -402,6 +403,10 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
     }
   else
     {
+      if (attr->doc != NULL && attr->doc == GSIVar(attribute, detached))
+        {
+          own = attr->doc;
+        }
       oldAttr = xmlHasProp(theNode, attr->name);
     }
 
@@ -430,6 +435,11 @@ searchPlaceholderNs(xmlNodePtr node, const xmlChar *prefix)
 	}
     }
   xmlAddChild(theNode, (xmlNodePtr)attr);
+  if (own != NULL && own != attr->doc)
+    {
+      GSIVar(attribute, detached) = 0;
+      xmlFreeDoc(own);
+    }
   [self _addSubNode: attribute];
 }
 
