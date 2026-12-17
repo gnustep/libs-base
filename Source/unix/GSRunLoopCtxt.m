@@ -296,7 +296,6 @@ static void setPollfd(int fd, int event, GSRunLoopCtxtUnix *ctxt)
   while (i-- > 0)
     {
       GSRunLoopWatcher	*info;
-      BOOL		trigger;
       GSIArray		table;
       unsigned		pos;
 
@@ -318,13 +317,10 @@ static void setPollfd(int fd, int event, GSRunLoopCtxtUnix *ctxt)
 	{
 	  GSIArrayRemoveItemAtIndex(table, pos);
 	}
-      else if ([info runLoopShouldBlock: &trigger] == NO)
+      else if (info->type == ET_TRIGGER)
 	{
-	  if (trigger == YES)
-	    {
-	      immediate = YES;
-	      GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
-	    }
+	  immediate = YES;
+	  GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
 	}
       else
 	{
@@ -827,7 +823,6 @@ selectFd(int fd, fd_set *set, int *fdEnd)
     {
       GSRunLoopWatcher	*info;
       int		fd;
-      BOOL		trigger;
       GSIArray		table;
       unsigned		pos;
 
@@ -850,13 +845,10 @@ selectFd(int fd, fd_set *set, int *fdEnd)
 	{
 	  GSIArrayRemoveItemAtIndex(table, pos);
 	}
-      else if ([info runLoopShouldBlock: &trigger] == NO)
+      else if (info->type == ET_TRIGGER)
 	{
-	  if (trigger == YES)
-	    {
-	      immediate = YES;
-	      GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
-	    }
+	  immediate = YES;
+	  GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
 	}
       else
 	{

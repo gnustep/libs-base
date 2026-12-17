@@ -283,7 +283,6 @@
   while (i-- > 0)
     {
       GSRunLoopWatcher	*info;
-      BOOL		trigger;
       GSIArray          table;
       unsigned		pos;
 
@@ -306,13 +305,10 @@
 	{
 	  GSIArrayRemoveItemAtIndex(table, pos);
 	}
-      else if ([info runLoopShouldBlock: &trigger] == NO)
+      else if (info->type == ET_TRIGGER)
 	{
-	  if (trigger == YES)
-	    {
-	      immediate = YES;
-	      GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
-	    }
+	  immediate = YES;
+	  GSIArrayAddItem(_trigger, (GSIArrayItem)(id)info);
 	}
       else
 	{

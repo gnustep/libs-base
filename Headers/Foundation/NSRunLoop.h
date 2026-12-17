@@ -182,18 +182,6 @@ typedef	enum {
 	       forMode: (NSString*)mode;
 @end
 
-/** This informal protocol defiens optional methods of the run loop watcher.
- */
-@interface NSObject (RunLoopEvents)
-/** Called by the run loop to find out whether it needs to block to wait
- * for events for this watcher.  The shouldTrigger flag is used to inform
- * the run loop if it should immediately trigger a received event for the
- * watcher.
- * This may be removed in the next release!
- */
-- (BOOL) runLoopShouldBlock: (BOOL*)shouldTrigger;
-@end
-
 /**
  * The run loop watcher API was originally intended to perform two
  * tasks ...
@@ -205,6 +193,14 @@ typedef	enum {
  * for the win32 API).
  */
 @interface NSRunLoop(GNUstepExtensions)
+
+/** Method to signal an event to be handled by the next loop iteration
+ * interested in it.  The data and type identify the event, while extra
+ * is (if appropriate to the event type) extra information.
+ */
++ (BOOL) signalEvent: (void*)data
+                type: (RunLoopEventType)type 
+                with: (void*)extra;
 
 /** Adds the specified mode to the set of common modes.
  * NB. For Apple compatibility, use CFRunLoopAddCommonMode() (see below).

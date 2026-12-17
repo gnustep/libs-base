@@ -134,6 +134,15 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 	    forMode: mode
 		all: YES];
 }
+
+@end
+
+@interface NSRunLoop (Private)
+- (void) _setEventScheduled: (void*)data
+                       type: (RunLoopEventType)type
+                    watcher: (id)watcher
+                  scheduled: (BOOL)scheduled
+                    forMode: (NSString*)mode;
 @end
 
 @implementation GSStream
@@ -223,6 +232,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 	       forMode: (NSString*)mode
 {
   NSDebugMLLog(@"NSStream", @"%@ %p, %d, %p, %@", self, data, type, extra, mode);
+  [self _setRunLoopEventScheduled: NO];
   [self _dispatch];
 }
 
@@ -392,6 +402,21 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   return;
 }
 
+- (void) _clearEvents: (NSUInteger)mask
+{
+  return;
+}
+
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  return;
+}
+
+- (void) _updateRunLoopEventScheduled
+{
+  return;
+}
+
 - (void) _schedule
 {
 }
@@ -505,6 +530,61 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 - (void) _resetEvents: (NSUInteger)mask
 {
   _events &= ~mask;
+  [self _updateRunLoopEventScheduled];
+}
+
+- (void) _clearEvents: (NSUInteger)mask
+{
+  _events &= ~mask;
+  [self _updateRunLoopEventScheduled];
+}
+
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  NSMapEnumerator	enumerator;
+  NSRunLoop		*loop;
+  NSMutableArray	*modes;
+
+  enumerator = NSEnumerateMapTable(_loops);
+  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
+    (void**)&modes))
+    {
+      NSUInteger	i = [modes count];
+
+      while (i-- > 0)
+	{
+	  [loop _setEventScheduled: [self _loopID]
+                              type: typeForStream(self)
+                           watcher: self
+                         scheduled: scheduled
+                           forMode: [modes objectAtIndex: i]];
+	}
+    }
+  NSEndMapTableEnumeration(&enumerator);
+}
+
+- (void) _updateRunLoopEventScheduled
+{
+  BOOL scheduled = YES;
+
+  if (_currentStatus == NSStreamStatusNotOpen
+    || _currentStatus == NSStreamStatusClosed
+    || (_events & (NSStreamEventHasBytesAvailable
+      | NSStreamEventHasSpaceAvailable)))
+    {
+      scheduled = NO;
+    }
+  else if (_currentStatus == NSStreamStatusError
+    && (_events & NSStreamEventErrorOccurred))
+    {
+      scheduled = NO;
+    }
+  else if (_currentStatus == NSStreamStatusAtEnd
+    && (_events & NSStreamEventEndEncountered))
+    {
+      scheduled = NO;
+    }
+  [self _setRunLoopEventScheduled: scheduled];
 }
 
 - (void) _schedule
@@ -535,6 +615,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 {
   [loop addStream: self mode: mode];
   _scheduled = YES;
+  [self _updateRunLoopEventScheduled];
 }
 
 - (void) _sendEvent: (NSStreamEvent)event
@@ -544,6 +625,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 
 - (void) _sendEvent: (NSStreamEvent)event delegate: (id)delegate
 {
+  IF_NO_ARC(RETAIN(self);)
   NSDebugMLLog(@"NSStream",
     @"%@ event:%@ delegate: %@", self, [self stringFromEvent: event], delegate);
   if (event == NSStreamEventNone)
@@ -638,6 +720,8 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 		  format: @"Unknown event (%"PRIuPTR") passed to _sendEvent:",
 	event];
     }
+  [self _updateRunLoopEventScheduled];
+  IF_NO_ARC(RELEASE(self);)
 }
 
 - (void) _setLoopID: (void *)ref
@@ -662,6 +746,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
         {
           _currentStatus = newStatus;
         }
+      [self _updateRunLoopEventScheduled];
     }
 }
 
@@ -695,71 +780,6 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   _scheduled = NO;
 }
 
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  if (_events
-    & (NSStreamEventHasBytesAvailable | NSStreamEventHasSpaceAvailable))
-    {
-      /* If we have an unhandled data event, we should not watch for more
-       * or trigger until the appropriate read or write has been done.
-       */
-      *trigger = NO;
-      return NO;
-    }
-  if (_currentStatus == NSStreamStatusError)
-    {
-      if ((_events & NSStreamEventErrorOccurred) == 0)
-	{
-	  /* An error has occurred but not been handled,
-	   * so we should trigger an error event at once.
-	   */
-	  *trigger = YES;
-	  return NO;
-	}
-      else
-	{
-	  /* An error has occurred (and been handled),
-	   * so we should not watch for any events at all.
-	   */
-	  *trigger = NO;
-	  return NO;
-	}
-    }
-  if (_currentStatus == NSStreamStatusAtEnd)
-    {
-      if ((_events & NSStreamEventEndEncountered) == 0)
-	{
-	  /* An end of stream has occurred but not been handled,
-	   * so we should trigger an end of stream event at once.
-	   */
-	  *trigger = YES;
-	  return NO;
-	}
-      else
-	{
-	  /* An end of stream has occurred (and been handled),
-	   * so we should not watch for any events at all.
-	   */
-	  *trigger = NO;
-	  return NO;
-	}
-    }
-
-  if (_loopID == (void*)self)
-    {
-      /* If _loopID is the receiver, the stream is not receiving external
-       * input, so it must trigger an event when the loop runs and must not
-       * block the loop from running.
-       */
-      *trigger = YES;
-      return NO;
-    }
-  else
-    {
-      *trigger = YES;
-      return YES;
-    }
-}
 @end
 
 @implementation	GSInputStream
@@ -865,7 +885,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 
   /* Mark the data availability event as handled, so we can generate more.
    */
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   dataSize = [_data length];
   NSAssert(dataSize >= _pointer, @"Buffer overflow!");
@@ -955,7 +975,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   /* We have consumed the 'writable' event ... mark that so another can
    * be generated.
    */
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
   if ((_pointer + len) > _capacity)
     {
       len = _capacity - _pointer;
@@ -1029,7 +1049,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   /* We have consumed the 'writable' event ... mark that so another can
    * be generated.
    */
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
   [_data appendBytes: buffer length: len];
   _pointer += len;
   return len;

@@ -120,6 +120,13 @@ IVARS
  */
 - (void) _resetEvents: (NSUInteger)mask;
 
+/** Clear consumed stream events and update run-loop registration. */
+- (void) _clearEvents: (NSUInteger)mask;
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled;
+
+/** Update run-loop registration after a stream state change. */
+- (void) _updateRunLoopEventScheduled;
+
 /**
  * Place the stream in all the scheduled runloops.
  */

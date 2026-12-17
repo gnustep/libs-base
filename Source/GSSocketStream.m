@@ -507,6 +507,10 @@ GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
 - (BOOL) handshake;     /* A handshake/hello is in progress. */
 - (void) hello;         /* Start up the session handshake.   */
 - (BOOL) readable;      /* is there buffered data to read?   */
+- (BOOL) _handleEvent: (NSStream*)stream event: (NSStreamEvent)event;
+- (void) _updateRunLoopRegistration;
+- (void) _readStarted;
+- (void) _writeStarted;
 - (NSInteger) read: (uint8_t *)buffer maxLength: (NSUInteger)len;
 - (void) remove: (NSStream*)stream;	/* Stream no longer available */
 - (void) stream: (NSStream*)stream handleEvent: (NSStreamEvent)event;
@@ -564,6 +568,23 @@ GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
   return NO;
 }
 
+- (BOOL) _handleEvent: (NSStream*)stream event: (NSStreamEvent)event
+{
+  return NO;
+}
+
+- (void) _readStarted
+{
+}
+
+- (void) _writeStarted
+{
+}
+
+- (void) _updateRunLoopRegistration
+{
+}
+
 - (NSInteger) read: (uint8_t *)buffer maxLength: (NSUInteger)len
 {
   [self subclassResponsibility: _cmd];
@@ -603,6 +624,11 @@ GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
   GSTLSSession  *session;
   unsigned      calls;          // Calls into the session in progress
   BOOL          byePending;     // Closed down during such a call
+  BOOL          handshakeWaiting;
+  GSTLSIORequired pendingIO;
+  BOOL          pendingRead;
+  BOOL          pendingWrite;
+  BOOL          pendingReady;
 }
 
 /** Populates the dictionary 'dict', copying in all the properties
@@ -879,6 +905,8 @@ static NSArray  *keys = nil;
       if (done)
         {
           handshake = NO;               // Handshake is now complete.
+          handshakeWaiting = NO;
+          pendingIO = GSTLSNeedNone;
           active = [session active];    // Is the TLS session now active?
           if (NO == active)
             {
@@ -903,9 +931,13 @@ static NSArray  *keys = nil;
         }
       else
 	{
+	  handshakeWaiting = YES;
+	  pendingIO = [session ioRequired];
 	  NSDebugMLLog(@"NSStream", @"TLS handshake needs %@ readiness",
-	    [session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
+	    pendingIO == GSTLSNeedWrite ? @"WRITE"
+	      : pendingIO == GSTLSNeedRead ? @"READ" : @"READ/WRITE");
 	}
+      [self _updateRunLoopRegistration];
     }
 }
 
@@ -991,16 +1023,120 @@ static NSArray  *keys = nil;
   return ([session pending] > 0) ? YES : NO;
 }
 
+- (void) _updateRunLoopRegistration
+{
+  if (handshakeWaiting || pendingRead || pendingWrite)
+    {
+      BOOL watchInput = NO;
+      BOOL watchOutput = NO;
+
+      if (pendingReady == NO)
+        {
+          watchInput = (pendingIO != GSTLSNeedWrite);
+          watchOutput = (pendingIO != GSTLSNeedRead);
+        }
+      [istream _setRunLoopEventScheduled: watchInput];
+      [ostream _setRunLoopEventScheduled: watchOutput];
+    }
+  else
+    {
+      [istream _updateRunLoopEventScheduled];
+      [ostream _updateRunLoopEventScheduled];
+    }
+}
+
+- (void) _readStarted
+{
+  pendingRead = NO;
+  pendingWrite = NO;
+  pendingReady = NO;
+  pendingIO = GSTLSNeedNone;
+  [self _updateRunLoopRegistration];
+}
+
+- (void) _writeStarted
+{
+  pendingRead = NO;
+  pendingWrite = NO;
+  pendingReady = NO;
+  pendingIO = GSTLSNeedNone;
+  [self _updateRunLoopRegistration];
+}
+
+- (void) _waitForIOForRead: (BOOL)readOperation
+{
+  GSTLSIORequired need = [session ioRequired];
+
+  if (need == GSTLSNeedNone)
+    {
+      need = readOperation ? GSTLSNeedRead : GSTLSNeedWrite;
+    }
+  pendingRead = readOperation;
+  pendingWrite = !readOperation;
+  pendingIO = need;
+  pendingReady = NO;
+  [self _updateRunLoopRegistration];
+}
+
+- (BOOL) _handleEvent: (NSStream*)stream event: (NSStreamEvent)event
+{
+  BOOL isReadReady = (stream == istream
+    && event == NSStreamEventHasBytesAvailable);
+  BOOL isWriteReady = (stream == ostream
+    && event == NSStreamEventHasSpaceAvailable);
+  NSStream *target;
+  NSStreamEvent targetEvent;
+
+  if (event == NSStreamEventErrorOccurred
+    || event == NSStreamEventEndEncountered)
+    {
+      pendingRead = NO;
+      pendingWrite = NO;
+      pendingReady = NO;
+      pendingIO = GSTLSNeedNone;
+      [self _updateRunLoopRegistration];
+      return NO;
+    }
+  if ((pendingRead == NO && pendingWrite == NO) || pendingReady == YES)
+    {
+      return NO;
+    }
+  if ((pendingIO == GSTLSNeedRead && isReadReady == NO)
+    || (pendingIO == GSTLSNeedWrite && isWriteReady == NO))
+    {
+      return NO;
+    }
+
+  target = pendingRead ? (NSStream*)istream : (NSStream*)ostream;
+  targetEvent = pendingRead ? NSStreamEventHasBytesAvailable
+    : NSStreamEventHasSpaceAvailable;
+  pendingReady = YES;
+  [self _updateRunLoopRegistration];
+  RETAIN(self);
+  [target _sendEvent: targetEvent];
+  [self _updateRunLoopRegistration];
+  RELEASE(self);
+  return YES;
+}
+
 - (NSInteger) read: (uint8_t *)buffer maxLength: (NSUInteger)len
 {
   NSInteger     result;
 
+  [self _readStarted];
   [self _beginCall];
   result = [session read: buffer length: len];
   if (result < 0 && EAGAIN == errno)
     {
+      [self _waitForIOForRead: YES];
       NSDebugMLLog(@"NSStream", @"TLS read needs %@ readiness",
 	[session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
+    }
+  else if (result >= 0 && [session pending] > 0)
+    {
+      [NSRunLoop signalEvent: [istream _loopID]
+                        type: ET_RDESC
+                        with: [istream _loopID]];
     }
   [self _endCall];
   return result;
@@ -1013,6 +1149,23 @@ static NSArray  *keys = nil;
 
   if (handshake == YES)
     {
+      if (event == NSStreamEventHasSpaceAvailable
+        || event == NSStreamEventHasBytesAvailable)
+        {
+          BOOL readReady = stream == istream
+            && event == NSStreamEventHasBytesAvailable;
+          BOOL writeReady = stream == ostream
+            && event == NSStreamEventHasSpaceAvailable;
+
+          if (handshakeWaiting
+            && ((pendingIO == GSTLSNeedRead && readReady == NO)
+              || (pendingIO == GSTLSNeedWrite && writeReady == NO)))
+            {
+              [self _updateRunLoopRegistration];
+              return;
+            }
+          [stream _clearEvents: event];
+        }
       switch (event)
         {
           case NSStreamEventHasSpaceAvailable:
@@ -1073,6 +1226,7 @@ static NSArray  *keys = nil;
               [ostream _sendEvent: NSStreamEventErrorOccurred];
             }
         }
+      [self _updateRunLoopRegistration];
     }
 }
 
@@ -1085,6 +1239,7 @@ static NSArray  *keys = nil;
 {
   NSInteger	offset = 0;
 
+  [self _writeStarted];
   if (NO == active)
     {
       /* Nothing can be written before the handshake has completed (the
@@ -1109,6 +1264,7 @@ static NSArray  *keys = nil;
       written = [session write: buffer + offset length: len - offset];
       if (written < 0 && EAGAIN == errno)
 	{
+	  [self _waitForIOForRead: NO];
 	  NSDebugMLLog(@"NSStream", @"TLS write needs %@ readiness",
 	    [session ioRequired] == GSTLSNeedWrite ?  @"WRITE" : @"READ");
 	}
@@ -1995,7 +2151,13 @@ setNonBlocking(SOCKET fd)
        */
       RETAIN(self);
       [self _sendEvent: event delegate: _handler];
+      [_handler _updateRunLoopRegistration];
       RELEASE(self);
+    }
+  else if (_handler != nil
+    && [_handler _handleEvent: self event: event] == YES)
+    {
+      /* The TLS operation is waiting for readiness on the other stream. */
     }
   else if (_handler != nil && [self streamStatus] == NSStreamStatusError
     && (event == NSStreamEventOpenCompleted
@@ -2363,6 +2525,7 @@ setNonBlocking(SOCKET fd)
 		  format: @"zero byte read requested"];
     }
 
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
   if (_handler == nil)
     result = [self _read: buffer maxLength: len];
   else
@@ -2376,7 +2539,7 @@ setNonBlocking(SOCKET fd)
 {
   int readLen;
 
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {
@@ -2634,24 +2797,6 @@ setNonBlocking(SOCKET fd)
 #endif
 }
 
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  /* If there is a handler in place which has data buffered for reading
-   * the run loop should trigger immediately so we read it.
-   */
-  if ([_handler readable])
-    {
-      *trigger = YES;
-      return NO;
-    }
-#if	defined(_WIN32)
-  *trigger = YES;
-  return YES;
-#else
-  return [super runLoopShouldBlock: trigger];
-#endif
-}
-
 @end
 
 
@@ -2684,7 +2829,7 @@ setNonBlocking(SOCKET fd)
 {
   int writeLen;
 
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {
@@ -2950,7 +3095,7 @@ setNonBlocking(SOCKET fd)
        *  near constant supply of data to write, or has some mechanism to
        *  detect that no more data is arriving, and shut down.
        */ 
-      _events &= ~NSStreamEventHasSpaceAvailable;
+      [self _clearEvents: NSStreamEventHasSpaceAvailable];
       result = 0;
     }
   else
@@ -2961,6 +3106,7 @@ setNonBlocking(SOCKET fd)
 		      format: @"null pointer for buffer"];
 	}
 
+      [self _clearEvents: NSStreamEventHasSpaceAvailable];
       if (_handler == nil)
 	result = [self _write: buffer maxLength: len];
       else
@@ -3152,20 +3298,6 @@ setNonBlocking(SOCKET fd)
 #endif
 }
 
-#if	defined(_WIN32)
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  /* The socket's event is registered against this stream and carries the
-   * events of the sibling input stream as well, so the run loop is left to
-   * block on it. A delegate with more to write is driven by the loop in
-   * -_dispatch, which sends NSStreamEventHasSpaceAvailable for as long as
-   * the delegate keeps writing, so there is nothing to poll for here.
-   */
-  *trigger = YES;
-  return YES;
-}
-#endif
-
 @end
 
 @implementation GSSocketServerStream
@@ -3309,7 +3441,7 @@ setNonBlocking(SOCKET fd)
   int			acceptReturn;
 
   acceptReturn = accept([self _sock], addr, (OPTLEN*)&len);
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
   if (socketError(acceptReturn))
     { // test for real error
       long	eno = GSNETERROR;

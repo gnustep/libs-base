@@ -60,11 +60,6 @@
 		    format: @"NSRunLoop - unknown event type"];
     }
 
-  if ([anObj respondsToSelector: @selector(runLoopShouldBlock:)])
-    {
-      checkBlocking = YES;
-    }
-
   if (![anObj respondsToSelector: @selector(receivedEvent:type:extra:forMode:)])
     {
       DESTROY(self);
@@ -72,22 +67,6 @@
 		  format: @"RunLoop listener has no event handling method"];
     }
   return self;
-}
-
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  if (checkBlocking == YES)
-    {
-      BOOL result = [(id)receiver runLoopShouldBlock: trigger];
-      return result;
-    }
-  else if (type == ET_TRIGGER)
-    {
-      *trigger = YES;
-      return NO;	// By default triggers may fire immediately
-    }
-  *trigger = YES;
-  return YES;		// By default we must wait for input sources
 }
 @end
 

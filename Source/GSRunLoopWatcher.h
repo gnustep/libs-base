@@ -36,9 +36,6 @@
  *	If '_invalidated' is set, the watcher should be disabled and should
  *	be removed from the runloop when next encountered.
  *
- *	If 'checkBlocking' is set, the run loop should ask the watcher
- *	whether it should block and/or trigger each loop iteration.
- *
  *	The 'data' variable is used to identify the  resource/event that the
  *	watcher is interested in.  Its meaning depends on the event type.
  *
@@ -63,7 +60,6 @@
 {
 @public
   BOOL			_invalidated;
-  BOOL			checkBlocking;
   void			*data;
   id			receiver;
   RunLoopEventType	type;
@@ -72,13 +68,6 @@
 - (id) initWithType: (RunLoopEventType)type
 	   receiver: (id)anObj
 	       data: (void*)data;
-/**
- * Returns a boolean indicating whether the receiver needs the loop to
- * block to wait for input, or whether the loop can run through at once.
- * It also sets *trigger to say whether the receiver should be triggered
- * once the input test has been done or not.
- */
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger;
 @end
 
 #endif /* __GSRunLoopWatcher_h_GNUSTEP_BASE_INCLUDE */

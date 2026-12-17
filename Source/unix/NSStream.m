@@ -133,7 +133,7 @@
 		  format: @"zero byte read write requested"];
     }
 
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {
@@ -304,7 +304,7 @@
 		  format: @"zero byte length write requested"];
     }
 
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {

@@ -563,7 +563,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	  else
 	    {
 	      BOOL		signalled;
-	      BOOL		trigger;
 	      GSIMapTable	map;
 	      GSIMapKey		key;
 	      int		fd;
@@ -604,12 +603,8 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 		    break;
 
 		  case ET_TRIGGER:
-		    trigger = NO;
-		    if ([info runLoopShouldBlock: &trigger] == NO)
-		      {
-			immediate = YES;
-		      }
-		    if (trigger && NO == signalled)
+		    immediate = YES;
+		    if (NO == signalled)
 		      {
 			GSPrivateEventSignal(events,
 			  info->type, info->data, NULL, debug);

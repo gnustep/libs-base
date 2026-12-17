@@ -116,6 +116,12 @@ static NSMapTable *_flagMap = nil;
   [NSURLProtocol setProperty: @"NO"
 		      forKey: GSTLSVerify
 		   inRequest: _request];
+  if (_redirectRequest != nil)
+    {
+      [NSURLProtocol setProperty: @"NO"
+                          forKey: GSTLSVerify
+                       inRequest: _redirectRequest];
+    }
 #endif
 
   _conn = [[NSURLConnection alloc] initWithRequest: _request

@@ -214,7 +214,7 @@
 		  format: @"zero byte length read requested"];
     }
 
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {
@@ -429,7 +429,7 @@
 		  format: @"zero byte length read requested"];
     }
 
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   myStatus = [self streamStatus];
   if (myStatus == NSStreamStatusReading)
@@ -521,22 +521,6 @@
   [self _sendEvent: myEvent];
 }
 
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  NSStreamStatus myStatus = [self streamStatus];
-
-  if ([self _unhandledData] == YES || myStatus == NSStreamStatusError)
-    {
-      *trigger = NO;
-      return NO;
-    }
-  *trigger = YES;
-  if (myStatus == NSStreamStatusReading)
-    {
-      return YES;	// Need to wait for I/O
-    }
-  return NO;		// Need to signal for an event
-}
 @end
 
 
@@ -632,7 +616,7 @@
 		  format: @"zero byte length write requested"];
     }
 
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
 
   if ([self streamStatus] == NSStreamStatusClosed)
     {
@@ -811,7 +795,7 @@
 		  format: @"zero byte length write requested"];
     }
 
-  _events &= ~NSStreamEventHasSpaceAvailable;
+  [self _clearEvents: NSStreamEventHasSpaceAvailable];
 
   if (myStatus == NSStreamStatusWriting)
     {
@@ -915,22 +899,6 @@
   [self _sendEvent: myEvent];
 }
 
-- (BOOL) runLoopShouldBlock: (BOOL*)trigger
-{
-  NSStreamStatus myStatus = [self streamStatus];
-
-  if ([self _unhandledData] == YES || myStatus == NSStreamStatusError)
-    {
-      *trigger = NO;
-      return NO;
-    }
-  *trigger = YES;
-  if (myStatus == NSStreamStatusWriting)
-    {
-      return YES;
-    }
-  return NO;
-}
 @end
 
 @implementation NSStream
@@ -1451,7 +1419,7 @@ done:
   GSPipeInputStream *ins = nil;
   GSPipeOutputStream *outs = nil;
 
-  _events &= ~NSStreamEventHasBytesAvailable;
+  [self _clearEvents: NSStreamEventHasBytesAvailable];
 
   // the type of the stream does not matter, since we are only using the fd
   ins = AUTORELEASE([GSPipeInputStream new]);
