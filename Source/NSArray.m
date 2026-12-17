@@ -408,7 +408,7 @@ static SEL	rlSel;
 {
   NSArray	*copy = [NSArrayClass allocWithZone: zone];
 
-  return [copy initWithArray: self copyItems: YES];
+  return [copy initWithArray: self copyItems: NO];
 }
 
 - (NSUInteger) count
