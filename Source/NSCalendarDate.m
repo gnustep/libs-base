@@ -152,7 +152,7 @@ abbrev(NSTimeZone *tz, NSDate *d)
 }
 
 static inline NSUInteger
-lastDayOfGregorianMonth(NSUInteger month, NSUInteger year)
+lastDayOfGregorianMonth(NSUInteger month, NSInteger year)
 {
   switch (month)
     {
@@ -170,8 +170,14 @@ lastDayOfGregorianMonth(NSUInteger month, NSUInteger year)
     }
 }
 
-static inline NSUInteger
-absoluteGregorianDay(NSUInteger day, NSUInteger month, NSUInteger year)
+static inline NSInteger
+floorDiv(NSInteger a, NSInteger b)
+{
+  return (a >= 0) ? a / b : -((b - 1 - a) / b);
+}
+
+static inline NSInteger
+absoluteGregorianDay(NSInteger day, NSUInteger month, NSInteger year)
 {
   if (month > 1)
     {
@@ -180,29 +186,48 @@ absoluteGregorianDay(NSUInteger day, NSUInteger month, NSUInteger year)
 	  day = day + lastDayOfGregorianMonth(month, year);
 	}
     }
-  if (year > 0)
-    {
-      year--;
-    }
+  year--;
   return
     (day            // days this year
      + 365 * year   // days in previous years ignoring leap days
-     + year/4       // Julian leap days before this year...
-     - year/100     // ...minus prior century years...
-     + year/400);   // ...plus prior years divisible by 400
+     + floorDiv(year, 4)       // Julian leap days before this year...
+     - floorDiv(year, 100)     // ...minus prior century years...
+     + floorDiv(year, 400));   // ...plus prior years divisible by 400
+}
+
+/* The years a date is broken into, so that a year fits in an int
+ * and a day number in an NSInteger.
+ */
+#define	MAX_YEAR	((NSInteger)(NSIntegerMax / 366 < INT_MAX \
+  ? NSIntegerMax / 366 : INT_MAX))
+
+static inline NSTimeInterval
+clampTime(NSTimeInterval when)
+{
+  double	first = absoluteGregorianDay(1, 1, -MAX_YEAR);
+  double	last = absoluteGregorianDay(1, 1, MAX_YEAR + 1) - 1;
+
+  first = (first - GREGORIAN_REFERENCE) * 86400.0;
+  last = (last - GREGORIAN_REFERENCE) * 86400.0;
+  if (when < first)
+    {
+      return first;
+    }
+  if (when > last)
+    {
+      return last;
+    }
+  return when;
 }
 
 static inline NSInteger
 dayOfCommonEra(NSTimeInterval when)
 {
-  NSInteger r;
-
   // Get reference date in terms of days
-  when /= 86400.0;
+  when = clampTime(when) / 86400.0;
   // Offset by Gregorian reference
   when += GREGORIAN_REFERENCE;
-  r = (NSInteger)when;
-  return r;
+  return (NSInteger)floor(when);
 }
 
 static void
@@ -211,13 +236,30 @@ gregorianDateFromAbsolute(NSInteger abs,
 {
   NSInteger     y;
   NSInteger     m;
+  NSInteger     n;
+  NSInteger     d;
 
-  // Search forward year by year from approximate year
-  y = abs/366;
-  while (abs >= absoluteGregorianDay(1, 1, y+1))
+  // Count whole 400, 100, 4 and 1 year cycles since 1 January 1
+  d = abs - 1;
+  n = floorDiv(d, 146097);
+  d -= n * 146097;
+  y = n * 400;
+  n = d / 36524;
+  if (n == 4)
     {
-      y++;
+      n = 3;
     }
+  d -= n * 36524;
+  y += n * 100;
+  n = d / 1461;
+  d -= n * 1461;
+  y += n * 4;
+  n = d / 365;
+  if (n == 4)
+    {
+      n = 3;
+    }
+  y += n + 1;
   // Search forward month by month from January
   m = 1;
   while (abs > absoluteGregorianDay(lastDayOfGregorianMonth(m, y), m, y))
@@ -234,7 +276,7 @@ gregorianDateFromAbsolute(NSInteger abs,
  * since the reference date.
  */
 static NSTimeInterval
-GSTime(unsigned day, unsigned month, unsigned year, unsigned hour, unsigned minute, unsigned second, unsigned mil)
+GSTime(unsigned day, unsigned month, NSInteger year, unsigned hour, unsigned minute, unsigned second, unsigned mil)
 {
   NSTimeInterval	a;
 
@@ -266,14 +308,9 @@ GSBreakTime(NSTimeInterval when,
   /* The 0.1 constant was experimentally derived to cause our behavior
    * to match Mac OS X 10.9.1.
    */
-  when = floor(when * 1000.0 + 0.1) / 1000.0;
+  when = floor(clampTime(when) * 1000.0 + 0.1) / 1000.0;
 
-  // Get reference date in terms of days
-  a = when / 86400.0;
-  // Offset by Gregorian reference
-  a += GREGORIAN_REFERENCE;
-  // result is the day of common era.
-  dayOfEra = (NSInteger)a;
+  dayOfEra = dayOfCommonEra(when);
 
   // Calculate year, month, and day
   gregorianDateFromAbsolute(dayOfEra, day, month, year);
@@ -2059,7 +2096,7 @@ static void outputValueWithFormat(int v, char *fldfmt, DescriptionInfo *info)
 		      {
 			// no format width specified; supply default
 			fldfmt[fmtlen++] = '0';
-			fldfmt[fmtlen++] = '4';
+			fldfmt[fmtlen++] = (v < 0) ? '5' : '4';
 		      }
 		  }
 		else
