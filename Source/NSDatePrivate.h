@@ -24,17 +24,18 @@
 
 #if defined(OBJC_SMALL_OBJECT_SHIFT) && (OBJC_SMALL_OBJECT_SHIFT == 3)
 #define USE_SMALL_DATE 1
-#define DATE_CONCRETE_CLASS_NAME GSSmallDate
 #else
 #define USE_SMALL_DATE 0
-#define DATE_CONCRETE_CLASS_NAME NSGDate
 #endif
 
-@interface DATE_CONCRETE_CLASS_NAME : NSDate
-#if USE_SMALL_DATE == 0
+@interface NSGDate : NSDate
 {
 @public
   NSTimeInterval _seconds_since_ref;
 }
-#endif
 @end
+
+#if USE_SMALL_DATE
+@interface GSSmallDate : NSGDate
+@end
+#endif

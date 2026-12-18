@@ -34,10 +34,7 @@
 #import "Foundation/NSRunLoop.h"
 #import "Foundation/NSInvocation.h"
 
-#import "NSDatePrivate.h"
 #import "GSPrivate.h"
-
-static Class	NSDate_class;
 
 /**
  * <p>An <code>NSTimer</code> provides a way to send a message at some time in
@@ -52,14 +49,6 @@ static Class	NSDate_class;
  * </p>
  */
 @implementation NSTimer
-
-+ (void) initialize
-{
-  if (self == [NSTimer class])
-    {
-      NSDate_class = [DATE_CONCRETE_CLASS_NAME class];
-    }
-}
 
 - (NSString*) description
 {
@@ -136,7 +125,7 @@ static Class	NSDate_class;
     }
   if (fd == nil)
     {
-      _date = [[NSDate_class allocWithZone: NSDefaultMallocZone()]
+      _date = [[NSDate allocWithZone: NSDefaultMallocZone()]
         initWithTimeIntervalSinceNow: ti];
     }
   else
