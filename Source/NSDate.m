@@ -97,25 +97,23 @@ static id _distantFuture = nil;
  * 1. Take the 11-bit unsigned exponent and sign-extend it to a
  *   64-bit signed integer.
  * 2. Subtract a new secondary bias of 0x3EF from the exponent.
- * 3. Truncate the result to a 7-bit signed integer.
+ * 3. Truncate the result to an 8-bit signed integer.
  *
  * The order of operations is important. The biased exponent of a
  * double-precision floating-point number is in range [0, 2047] (including
  * special values).  Sign-extending and subtracting the secondary bias results
- * in a value in range [-1007, 1040]. Truncating this to a 7-bit signed integer
- * further reduces the range to [-64, 63].
+ * in a value in range [-1007, 1040]. Only values in [-128, 127] survive
+ * truncation to an 8-bit signed integer.
  *
- * When unbiasing the compressed 7-bit signed exponent with 0x3EF, we
- * get a biased exponent in range [943, 1070]. We have effectively shifted
- * the value range in order to represent values from
- * (-1)^0 * 2^(943 - 1023) * 1.048576 = 8.673617379884035e-25
- * to (-1)^0 * 2^(1070 - 1023) * 1.048576 = 147573952589676.4
- *
- * This encodes all dates for a few million years beyond distantPast and
- * distantFuture, except within about 1e-25 second of the reference date.
+ * When unbiasing the compressed 8-bit signed exponent with 0x3EF, we
+ * get a biased exponent in range [879, 1134], so a small date holds
+ * exactly the magnitudes in [2^-144, 2^112): every date from about
+ * 4e-44 second away from the reference date to about 5e33 seconds away.
+ * Any other interval (zero, subnormals, huge values, infinities) is kept
+ * in an NSGDate instead.
  *
  * So how does decompression work?
- * 1. Sign extend the 7-bit signed exponent to a 64-bit signed integer.
+ * 1. Sign extend the 8-bit signed exponent to a 64-bit signed integer.
  * 2. Add the secondary bias of 0x3EF to the exponent.
  * 3. Cast the result to an unsigned 11-bit integer.
  *
@@ -207,6 +205,21 @@ decompressTimeInterval(uintptr_t compressed)
   d.exponent = biased_exponent;
 
   return d.val;
+}
+
+static inline id
+smallDate(NSTimeInterval interval)
+{
+  union DoubleBits db;
+  intptr_t exponent;
+
+  db.val = interval;
+  exponent = (intptr_t)db.exponent - EXPONENT_BIAS;
+  if (likely(exponent >= -128 && exponent <= 127))
+    {
+      return CREATE_SMALL_DATE(interval);
+    }
+  return nil;
 }
 
 static __attribute__((always_inline)) BOOL
@@ -344,18 +357,26 @@ concreteInterval(id obj)
 
 - (id) initWithTimeIntervalSinceReferenceDate: (NSTimeInterval)secs
 {
+  id	d;
+
   if (isnan(secs))
     {
       [NSException raise: NSInvalidArgumentException
 	          format: @"[%@-%@] interval is not a number",
 	NSStringFromClass([self class]), NSStringFromSelector(_cmd)];
     }
-  return CREATE_SMALL_DATE(secs);
+  d = smallDate(secs);
+  if (nil == d)
+    {
+      d = [[NSGDate alloc] initWithTimeIntervalSinceReferenceDate: secs];
+    }
+  return d;
 }
 
 - (id) initWithCoder: (NSCoder*)coder
 {
-  double secondsSinceRef;
+  double	secondsSinceRef;
+  id		d;
 
   if ([coder allowsKeyedCoding])
     {
@@ -366,7 +387,13 @@ concreteInterval(id obj)
       [coder decodeValueOfObjCType: @encode(NSTimeInterval)
                                 at: &secondsSinceRef];
     }
-  return CREATE_SMALL_DATE(secondsSinceRef);
+  d = smallDate(secondsSinceRef);
+  if (nil == d)
+    {
+      d = [[NSGDate alloc]
+        initWithTimeIntervalSinceReferenceDate: secondsSinceRef];
+    }
+  return d;
 }
 
 @end
