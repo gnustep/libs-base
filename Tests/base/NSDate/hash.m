@@ -40,6 +40,8 @@ int main()
   NSMutableArray	*dates = [NSMutableArray array];
   NSMutableSet		*set = [NSMutableSet set];
   NSMutableSet		*hashes = [NSMutableSet set];
+  NSDate		*d1;
+  NSDate		*d2;
   unsigned		i;
   unsigned		j;
   unsigned		bad;
@@ -80,8 +82,11 @@ int main()
       }
     PASS(bad == 0, "dates of different classes that are equal hash alike")
 
-    PASS([[[RefDate alloc] initWithTimeIntervalSinceReferenceDate: 0.0] hash]
-      == [[[RefDate alloc] initWithTimeIntervalSinceReferenceDate: -0.0] hash],
+    d1 = AUTORELEASE([[RefDate alloc]
+      initWithTimeIntervalSinceReferenceDate: 0.0]);
+    d2 = AUTORELEASE([[RefDate alloc]
+      initWithTimeIntervalSinceReferenceDate: -0.0]);
+    PASS([d1 hash] == [d2 hash],
       "0 and -0 hash alike")
 
     for (i = 0; i < 1000; i++)
