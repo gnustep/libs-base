@@ -62,7 +62,7 @@ GS_DECLARE const NSTimeInterval NSTimeIntervalSince1970 = 978307200.0;
 
 static BOOL	debug = NO;
 static Class	abstractClass = nil;
-static Class	concreteClass = nil;
+static Class	gdateClass = nil;
 static Class	calendarClass = nil;
 
 static gs_mutex_t       classLock = GS_MUTEX_INIT_STATIC;
@@ -131,11 +131,6 @@ static id _distantFuture = nil;
 // 1-5 are already used by NSNumber and GSString
 #define SMALL_DATE_MASK 6
 #define EXPONENT_BIAS 0x3EF
-
-#define GET_INTERVAL(obj) decompressTimeInterval((uintptr_t)obj)
-#define SET_INTERVAL(obj, interval) (obj = (id)(compressTimeInterval(interval) | SMALL_DATE_MASK))
-
-#define IS_CONCRETE_CLASS(obj) isSmallDate(obj)
 
 #define CREATE_SMALL_DATE(interval) (id)(compressTimeInterval(interval) | SMALL_DATE_MASK)
 
@@ -231,10 +226,6 @@ static BOOL useSmallDate;
 
 
 #else
-#define GET_INTERVAL(obj) ((NSGDate*)obj)->_seconds_since_ref
-#define SET_INTERVAL(obj, interval) (((NSGDate*)obj)->_seconds_since_ref = interval)
-
-#define IS_CONCRETE_CLASS(obj) ([obj isKindOfClass: concreteClass])
 
 @interface	GSDateSingle : NSGDate
 @end
@@ -247,9 +238,33 @@ static BOOL useSmallDate;
 
 #endif
 
-@implementation DATE_CONCRETE_CLASS_NAME
+static inline BOOL
+isConcreteDate(id obj)
+{
+#if USE_SMALL_DATE
+  if (isSmallDate(obj))
+    {
+      return YES;
+    }
+#endif
+  return [obj isKindOfClass: gdateClass];
+}
+
+static inline NSTimeInterval
+concreteInterval(id obj)
+{
+#if USE_SMALL_DATE
+  if (isSmallDate(obj))
+    {
+      return decompressTimeInterval((uintptr_t)obj);
+    }
+#endif
+  return ((NSGDate*)obj)->_seconds_since_ref;
+}
 
 #if USE_SMALL_DATE
+
+@implementation GSSmallDate
 
 + (void) load
 {
@@ -327,7 +342,38 @@ static BOOL useSmallDate;
   return 0;
 }
 
-#else
+- (id) initWithTimeIntervalSinceReferenceDate: (NSTimeInterval)secs
+{
+  if (isnan(secs))
+    {
+      [NSException raise: NSInvalidArgumentException
+	          format: @"[%@-%@] interval is not a number",
+	NSStringFromClass([self class]), NSStringFromSelector(_cmd)];
+    }
+  return CREATE_SMALL_DATE(secs);
+}
+
+- (id) initWithCoder: (NSCoder*)coder
+{
+  double secondsSinceRef;
+
+  if ([coder allowsKeyedCoding])
+    {
+      secondsSinceRef = [coder decodeDoubleForKey: @"NS.time"];
+    }
+  else
+    {
+      [coder decodeValueOfObjCType: @encode(NSTimeInterval)
+                                at: &secondsSinceRef];
+    }
+  return CREATE_SMALL_DATE(secondsSinceRef);
+}
+
+@end
+
+#endif
+
+@implementation NSGDate
 
 + (void) initialize
 {
@@ -336,8 +382,6 @@ static BOOL useSmallDate;
       [self setVersion: 1];
     }
 }
-
-#endif
 
 // NSDate initialization
 
@@ -366,15 +410,11 @@ static BOOL useSmallDate;
     }
 #endif
 
-#if    USE_SMALL_DATE == 0
   if (nil != (self = [super initWithTimeIntervalSinceReferenceDate: secs]))
     {
       _seconds_since_ref = secs;
     }
   return self;
-#else
-  return CREATE_SMALL_DATE(secs);
-#endif
 }
 
 - (id) initWithCoder: (NSCoder*)coder
@@ -391,28 +431,24 @@ static BOOL useSmallDate;
                                 at: &secondsSinceRef];
     }
 
-#if    USE_SMALL_DATE == 0
   if (nil != (self = [super
     initWithTimeIntervalSinceReferenceDate: secondsSinceRef]))
     {
       _seconds_since_ref = secondsSinceRef;
     }
   return self;
-#else
-  return CREATE_SMALL_DATE(secondsSinceRef);
-#endif
 }
 
 // NSDate Hashing, Comparison and Equality
 
 - (NSUInteger) hash
 {
-  return GSPrivateHashDouble(GET_INTERVAL(self));
+  return GSPrivateHashDouble(concreteInterval(self));
 }
 
 - (NSComparisonResult) compare: (NSDate*)otherDate
 {
-  double selfTime = GET_INTERVAL(self);
+  double selfTime = concreteInterval(self);
   double otherTime;
   
   if (otherDate == self)
@@ -425,9 +461,9 @@ static BOOL useSmallDate;
 		  format: @"nil argument for compare:"];
     }
 
-  if (IS_CONCRETE_CLASS(otherDate))
+  if (isConcreteDate(otherDate))
     {
-      otherTime = GET_INTERVAL(otherDate);
+      otherTime = concreteInterval(otherDate);
     }
   else
     {
@@ -447,7 +483,7 @@ static BOOL useSmallDate;
 
 - (BOOL) isEqual: (id)other
 {
-  double selfTime = GET_INTERVAL(self);
+  double selfTime = concreteInterval(self);
   double otherTime;
 
   if (other == self)
@@ -455,9 +491,9 @@ static BOOL useSmallDate;
       return YES;
     }
 
-  if (IS_CONCRETE_CLASS(other))
+  if (isConcreteDate(other))
     {
-      otherTime = GET_INTERVAL(other);
+      otherTime = concreteInterval(other);
     }
   else if ([other isKindOfClass: abstractClass])
     {
@@ -487,10 +523,10 @@ static BOOL useSmallDate;
 		  format: @"nil argument for laterDate:"];
     }
 
-  selfTime = GET_INTERVAL(self);
-  if (IS_CONCRETE_CLASS(otherDate))
+  selfTime = concreteInterval(self);
+  if (isConcreteDate(otherDate))
     {
-      otherTime = GET_INTERVAL(otherDate);
+      otherTime = concreteInterval(otherDate);
     }
   else
     {
@@ -519,10 +555,10 @@ static BOOL useSmallDate;
 		  format: @"nil argument for earlierDate:"];
     }
 
-  selfTime = GET_INTERVAL(self);
-  if (IS_CONCRETE_CLASS(otherDate))
+  selfTime = concreteInterval(self);
+  if (isConcreteDate(otherDate))
     {
-      otherTime = GET_INTERVAL(otherDate);
+      otherTime = concreteInterval(otherDate);
     }
   else
     {
@@ -542,7 +578,7 @@ static BOOL useSmallDate;
 
 - (void) encodeWithCoder: (NSCoder*)coder
 {
-  double time = GET_INTERVAL(self);
+  double time = concreteInterval(self);
 
   if ([coder allowsKeyedCoding])
     {
@@ -559,7 +595,7 @@ static BOOL useSmallDate;
 
 - (NSTimeInterval) timeIntervalSince1970
 {
-  return GET_INTERVAL(self) + NSTimeIntervalSince1970;
+  return concreteInterval(self) + NSTimeIntervalSince1970;
 }
 
 - (NSTimeInterval) timeIntervalSinceDate: (NSDate*)otherDate
@@ -572,26 +608,26 @@ static BOOL useSmallDate;
 		  format: @"nil argument for timeIntervalSinceDate:"];
     }
 
-  if (IS_CONCRETE_CLASS(otherDate))
+  if (isConcreteDate(otherDate))
     {
-      otherTime = GET_INTERVAL(otherDate);
+      otherTime = concreteInterval(otherDate);
     }
   else
     {
       otherTime = [otherDate timeIntervalSinceReferenceDate];
     }
 
-  return GET_INTERVAL(self) - otherTime;
+  return concreteInterval(self) - otherTime;
 }
 
 - (NSTimeInterval) timeIntervalSinceNow
 {
-  return GET_INTERVAL(self) - GSPrivateTimeNow();
+  return concreteInterval(self) - GSPrivateTimeNow();
 }
 
 - (NSTimeInterval) timeIntervalSinceReferenceDate
 {
-  return GET_INTERVAL(self);
+  return concreteInterval(self);
 }
 
 @end
@@ -742,7 +778,7 @@ otherTime(NSDate* other)
     {
       [self setVersion: 1];
       abstractClass = self;
-      concreteClass = [DATE_CONCRETE_CLASS_NAME class];
+      gdateClass = [NSGDate class];
       calendarClass = [NSCalendarDate class];
     }
 }
@@ -759,9 +795,9 @@ otherTime(NSDate* other)
       #if USE_SMALL_DATE
       /* alloc is overridden to return a small object
        */
-      return [DATE_CONCRETE_CLASS_NAME alloc];
+      return [GSSmallDate alloc];
       #else
-      return NSAllocateObject(concreteClass, 0, NSDefaultMallocZone());
+      return NSAllocateObject(gdateClass, 0, NSDefaultMallocZone());
       #endif
     }
   return NSAllocateObject(self, 0, NSDefaultMallocZone());
@@ -774,9 +810,9 @@ otherTime(NSDate* other)
       #if USE_SMALL_DATE
       /* alloc is overridden to return a small object
        */
-      return [DATE_CONCRETE_CLASS_NAME alloc];
+      return [GSSmallDate alloc];
       #else
-      return NSAllocateObject(concreteClass, 0, z);
+      return NSAllocateObject(gdateClass, 0, z);
       #endif
     }
   return NSAllocateObject(self, 0, z);
@@ -1739,7 +1775,7 @@ otherTime(NSDate* other)
     }
   else
     {
-      o = [concreteClass allocWithZone: NSDefaultMallocZone()];
+      o = [abstractClass allocWithZone: NSDefaultMallocZone()];
       o = [o initWithTimeIntervalSinceReferenceDate: interval];
     }
   DESTROY(self);
