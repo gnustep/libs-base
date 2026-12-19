@@ -104,6 +104,8 @@ enum
   NSWeekOfMonthCalendarUnit = (1UL << 12),
   NSWeekOfYearCalendarUnit = (1UL << 13),
   NSYearForWeekOfYearCalendarUnit = (1UL << 14),
+  NSCalendarCalendarUnit = (1UL << 20),
+  NSTimeZoneCalendarUnit = (1UL << 21),
 #endif
 };
 
@@ -129,8 +131,8 @@ enum
   NSCalendarUnitWeekOfYear = (1UL << 13),
   NSCalendarUnitYearForWeekOfYear = (1UL << 14),
   NSCalendarUnitNanosecond = (1 << 15),
-  NSCalendarUnitCalendar = (1 << 20), // FIXME: unimplemented
-  NSCalendarUnitTimeZone = (1 << 21) // FIXME: unimplemented
+  NSCalendarUnitCalendar = (1 << 20),
+  NSCalendarUnitTimeZone = (1 << 21)
 #endif
 };
 
@@ -233,6 +235,7 @@ GS_EXPORT_CLASS
 #endif
 
 #if OS_API_VERSION(MAC_OS_X_VERSION_10_8, GS_API_LATEST)
+- (BOOL) isLeapMonth;
 - (BOOL) leapMonth;
 - (void) setLeapMonth: (BOOL)v;
 #endif
