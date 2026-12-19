@@ -484,25 +484,25 @@ GS_DECLARE NSString* const NSJapaneseCalendar = @"japanese";
 GS_DECLARE NSString* const NSRepublicOfChinaCalendar = @"roc";
 GS_DECLARE NSString* const NSPersianCalendar = @"persian";
 GS_DECLARE NSString* const NSIndianCalendar = @"indian";
-GS_DECLARE NSString* const NSISO8601Calendar = @"";
+GS_DECLARE NSString* const NSISO8601Calendar = @"iso8601";
 
 /* NSLocale New Calendar ID Keys */
 GS_DECLARE NSString* const NSCalendarIdentifierGregorian = @"gregorian";
 GS_DECLARE NSString* const NSCalendarIdentifierBuddhist = @"buddhist";
 GS_DECLARE NSString* const NSCalendarIdentifierChinese = @"chinese";
 GS_DECLARE NSString* const NSCalendarIdentifierCoptic = @"coptic";
-GS_DECLARE NSString* const NSCalendarIdentifierEthiopicAmeteMihret = @"ethiopic-amete-mihret";
+GS_DECLARE NSString* const NSCalendarIdentifierEthiopicAmeteMihret = @"ethiopic";
 GS_DECLARE NSString* const NSCalendarIdentifierEthiopicAmeteAlem = @"ethiopic-amete-alem";
 GS_DECLARE NSString* const NSCalendarIdentifierHebrew = @"hebrew";
-GS_DECLARE NSString* const NSCalendarIdentifierISO8601 = @"";
+GS_DECLARE NSString* const NSCalendarIdentifierISO8601 = @"iso8601";
 GS_DECLARE NSString* const NSCalendarIdentifierIndian = @"indian";
 GS_DECLARE NSString* const NSCalendarIdentifierIslamic = @"islamic";
 GS_DECLARE NSString* const NSCalendarIdentifierIslamicCivil = @"islamic-civil";
 GS_DECLARE NSString* const NSCalendarIdentifierJapanese = @"japanese";
 GS_DECLARE NSString* const NSCalendarIdentifierPersian = @"persian";
 GS_DECLARE NSString* const NSCalendarIdentifierRepublicOfChina = @"roc";
-GS_DECLARE NSString* const NSCalendarIdentifierIslamicTabular = @"islamic-tabular";
-GS_DECLARE NSString* const NSCalendarIdentifierIslamicUmmAlQura = @"islamic-umm-al-qura";
+GS_DECLARE NSString* const NSCalendarIdentifierIslamicTabular = @"islamic-tbla";
+GS_DECLARE NSString* const NSCalendarIdentifierIslamicUmmAlQura = @"islamic-umalqura";
 
 /* NSMetadata */
 GS_DECLARE NSString* const NSMetadataQueryUserHomeScope = @"NSMetadataQueryUserHomeScope";
