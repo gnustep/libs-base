@@ -235,6 +235,7 @@ GS_EXPORT_CLASS
 #endif
 
 #if OS_API_VERSION(MAC_OS_X_VERSION_10_8, GS_API_LATEST)
+- (BOOL) isLeapMonth;
 - (BOOL) leapMonth;
 - (void) setLeapMonth: (BOOL)v;
 #endif
