@@ -31,7 +31,8 @@
   NSDateFormatterStyle	_timeStyle; \
   NSDateFormatterStyle	_dateStyle; \
   void      		*_formatter; \
-  BOOL			_relative
+  BOOL			_relative; \
+  NSMutableDictionary	*_settings
 
 #define	EXPOSE_NSDateFormatter_IVARS	1
 #import "common.h"
@@ -42,9 +43,11 @@
 #import "Foundation/NSCalendarDate.h"
 #import "Foundation/NSLocale.h"
 #import "Foundation/NSTimeZone.h"
+#import "Foundation/NSValue.h"
 #import "Foundation/NSFormatter.h"
 #import "Foundation/NSDateFormatter.h"
 #import "Foundation/NSCoder.h"
+#import "GSPrivate.h"
 
 #if defined(HAVE_UNICODE_UDAT_H) && defined(HAVE_UNICODE_UDATPG_H)
 #define id id_ucal
@@ -128,6 +131,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
     {
       GS_COPY_INTERNAL(o, zone)
       IF_NO_ARC(RETAIN(GSIVar(o,_locale));)
+      IF_NO_ARC(RETAIN(GSIVar(o,_tz));)
+      GSIVar(o,_settings) = [internal->_settings mutableCopyWithZone: zone];
 #if GS_USE_ICU == 1
       {
         UErrorCode err = U_ZERO_ERROR;
@@ -198,6 +203,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
     {
       RELEASE(internal->_locale);
       RELEASE(internal->_tz);
+      RELEASE(internal->_settings);
 #if GS_USE_ICU == 1
       udat_close(internal->_formatter);
 #endif
@@ -213,6 +219,37 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
+  if ([aCoder allowsKeyedCoding])
+    {
+      NSMutableDictionary	*attributes;
+      NSDateFormatterBehavior	behavior = [self formatterBehavior];
+
+      if (NSDateFormatterBehavior10_0 == behavior)
+        {
+          attributes = [NSMutableDictionary dictionary];
+          if (nil != _dateFormat)
+            {
+              [attributes setObject: _dateFormat forKey: @"dateFormat_10_0"];
+            }
+          [attributes setObject: [NSNumber numberWithBool:
+            _allowsNaturalLanguage] forKey: @"lenient"];
+        }
+      else
+        {
+          behavior = NSDateFormatterBehavior10_4;
+          attributes = [NSMutableDictionary dictionary];
+          if (nil != internal->_settings)
+            {
+              [attributes addEntriesFromDictionary: internal->_settings];
+            }
+        }
+      [attributes setObject: [NSNumber numberWithUnsignedInteger: behavior]
+                     forKey: @"formatterBehavior"];
+      [aCoder encodeObject: attributes forKey: @"NS.attributes"];
+      [aCoder encodeObject: [self dateFormat] forKey: @"NS.format"];
+      [aCoder encodeBool: _allowsNaturalLanguage forKey: @"NS.natural"];
+      return;
+    }
   [aCoder encodeValuesOfObjCTypes: "@C", &_dateFormat, &_allowsNaturalLanguage];
 }
 
@@ -276,6 +313,38 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
   NSString	*fmt;
   BOOL		nl;
 
+  if ([aCoder allowsKeyedCoding])
+    {
+      NSDictionary	*attributes;
+
+      attributes = [aCoder decodeObjectForKey: @"NS.attributes"];
+      if (NO == [attributes isKindOfClass: [NSDictionary class]])
+        {
+          attributes = nil;
+        }
+      /* With the 10.4 behaviour NS.format is only what the settings in
+       * NS.attributes give.
+       */
+      if (nil != attributes
+        && [[attributes objectForKey: @"formatterBehavior"] intValue]
+        != NSDateFormatterBehavior10_0)
+        {
+          self = [self init];
+        }
+      else
+        {
+          fmt = [aCoder decodeObjectForKey: @"NS.format"];
+          nl = [aCoder decodeBoolForKey: @"NS.natural"];
+          self = [self initWithDateFormat: fmt allowNaturalLanguage: nl];
+        }
+      if (self != nil && nil != attributes)
+        {
+          GSPrivateSetFormatterAttributes(self, attributes,
+            [NSArray arrayWithObjects: @"formatterBehavior", @"locale",
+              @"calendar", @"timeZone", @"dateStyle", @"timeStyle", nil]);
+        }
+      return self;
+    }
   [aCoder decodeValuesOfObjCTypes: "@C", &fmt, &nl];
   return [self initWithDateFormat: AUTORELEASE(fmt) allowNaturalLanguage: nl];
 }
@@ -288,6 +357,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
     return nil;
 
   [self setDateFormat: format];
+  DESTROY(internal->_settings);
   _allowsNaturalLanguage = flag;
   internal->_behavior = NSDateFormatterBehavior10_0;
   return self;
@@ -346,6 +416,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setGeneratesCalendarDates: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"generatesCalendarDates",
+    [NSNumber numberWithBool: flag]);
   return; // FIXME
 }
 
@@ -360,6 +432,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setLenient: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"lenient",
+    [NSNumber numberWithBool: flag]);
 #if GS_USE_ICU == 1
   udat_setLenient (internal->_formatter, flag);
 #else
@@ -447,6 +521,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setDateFormat: (NSString*)string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"dateFormat", string);
   ASSIGNCOPY(_dateFormat, string);
   [self _resetUDateFormat];
 }
@@ -458,6 +533,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setDateStyle: (NSDateFormatterStyle)style
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"dateStyle",
+    [NSNumber numberWithInteger: style]);
   internal->_dateStyle = style;
   [self setDateFormat: nil];
 }
@@ -469,6 +546,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setTimeStyle: (NSDateFormatterStyle)style
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"timeStyle",
+    [NSNumber numberWithInteger: style]);
   internal->_timeStyle = style;
   [self setDateFormat: nil];
 }
@@ -483,14 +562,15 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
   NSMutableDictionary	*dict;
   NSLocale 		*locale;
   
+  GSPrivateFormatterRecord(&internal->_settings, @"calendar", calendar);
+
   dict = [[NSLocale componentsFromLocaleIdentifier:
     [internal->_locale localeIdentifier]] mutableCopy];
   [dict setValue: calendar forKey: NSLocaleCalendar];
   locale = [[NSLocale alloc] initWithLocaleIdentifier:
     [NSLocale localeIdentifierFromComponents: dict]];
-  [self setLocale: locale];
-  /* Don't have to use udat_setCalendar here because -setLocale: will take care
-     of setting the calendar when it resets the formatter. */
+  ASSIGN(internal->_locale, locale);
+  [self _resetUDateFormat];
   RELEASE(locale);
   RELEASE(dict);
 }
@@ -502,6 +582,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setDefaultDate: (NSDate*)date
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"defaultDate", date);
   return; // FIXME
 }
 
@@ -512,6 +593,11 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setLocale: (NSLocale*)locale
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"locale", locale);
+  if (nil == locale)
+    {
+      locale = [NSLocale currentLocale];
+    }
   if (locale == internal->_locale)
     return;
   RELEASE(internal->_locale);
@@ -526,6 +612,11 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setTimeZone: (NSTimeZone*)tz
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"timeZone", tz);
+  if (nil == tz)
+    {
+      tz = [NSTimeZone defaultTimeZone];
+    }
   if (tz == internal->_tz)
     return;
   RELEASE(internal->_tz);
@@ -547,6 +638,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setTwoDigitStartDate: (NSDate*)date
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"twoDigitStartDate", date);
 #if GS_USE_ICU == 1
   UErrorCode err = U_ZERO_ERROR;
   udat_set2DigitYearStart (internal->_formatter,
@@ -571,6 +663,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setAMSymbol: (NSString*) string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"AMSymbol", string);
   return;
 }
 
@@ -587,6 +680,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setPMSymbol: (NSString*)string
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"PMSymbol", string);
   return;
 }
 
@@ -601,6 +695,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"weekdaySymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_WEEKDAYS];
 #else
@@ -619,6 +714,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortWeekdaySymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_SHORT_WEEKDAYS];
 #else
@@ -637,6 +734,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"monthSymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_MONTHS];
 #else
@@ -655,6 +753,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortMonthSymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_SHORT_MONTHS];
 #else
@@ -673,6 +772,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setEraSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"eraSymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_ERAS];
 #else
@@ -687,6 +787,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setGregorianStartDate: (NSDate*)date
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"gregorianStartDate", date);
   return;
 }
 
@@ -701,6 +802,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setLongEraSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"longEraSymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_ERA_NAMES];
 #else
@@ -720,6 +822,7 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setQuarterSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"quarterSymbols", array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_QUARTERS];
 #else
@@ -738,6 +841,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortQuarterSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortQuarterSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_SHORT_QUARTERS];
 #else
@@ -756,6 +861,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setStandaloneQuarterSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"standaloneQuarterSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_QUARTERS];
 #else
@@ -774,6 +881,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortStandaloneQuarterSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortStandaloneQuarterSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_SHORT_QUARTERS];
 #else
@@ -792,6 +901,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortStandaloneMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortStandaloneMonthSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_SHORT_MONTHS];
 #else
@@ -810,6 +921,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setStandaloneMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"standaloneMonthSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_MONTHS];
 #else
@@ -828,6 +941,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setVeryShortMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"veryShortMonthSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_NARROW_MONTHS];
 #else
@@ -846,6 +961,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setVeryShortStandaloneMonthSymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"veryShortStandaloneMonthSymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_NARROW_MONTHS];
 #else
@@ -864,6 +981,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setShortStandaloneWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"shortStandaloneWeekdaySymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_SHORT_WEEKDAYS];
 #else
@@ -882,6 +1001,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setStandaloneWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"standaloneWeekdaySymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_WEEKDAYS];
 #else
@@ -900,6 +1021,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setVeryShortWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"veryShortWeekdaySymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_SHORT_WEEKDAYS];
 #else
@@ -918,6 +1041,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setVeryShortStandaloneWeekdaySymbols: (NSArray*)array
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"veryShortStandaloneWeekdaySymbols",
+    array);
 #if GS_USE_ICU == 1
   [self _setSymbols: array : UDAT_STANDALONE_NARROW_WEEKDAYS];
 #else
@@ -982,6 +1107,8 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setDoesRelativeDateFormatting: (BOOL)flag
 {
+  GSPrivateFormatterRecord(&internal->_settings, @"doesRelativeDateFormatting",
+    [NSNumber numberWithBool: flag]);
   internal->_relative = (flag ? YES : NO);
 }
 @end

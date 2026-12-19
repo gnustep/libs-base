@@ -32,6 +32,7 @@
 @class	_GSInsensitiveDictionary;
 @class	_GSMutableInsensitiveDictionary;
 
+@class	NSFormatter;
 @class	NSNotification;
 @class	NSPointerArray;
 @class	NSRecursiveLock;
@@ -504,6 +505,20 @@ BOOL GSPrivateNotifyMore(NSString *mode) GS_ATTRIB_PRIVATE;
 typedef NSRange (*GSRSFunc)(id, id, unsigned, NSRange);
 GSRSFunc
 GSPrivateRangeOfString(NSString *receiver, NSString *target) GS_ATTRIB_PRIVATE;
+
+/* Sets a formatter's properties from the NS.attributes dictionary of a
+ * keyed archive: the keys in first, in that order, then the rest.
+ */
+void
+GSPrivateSetFormatterAttributes(NSFormatter *formatter,
+  NSDictionary *attributes, NSArray *first) GS_ATTRIB_PRIVATE;
+
+/* Keeps value as what was set for key in a formatter's settings, the
+ * NS.attributes dictionary of a keyed archive; nil removes the key.
+ */
+void
+GSPrivateFormatterRecord(NSMutableDictionary **settings, NSString *key,
+  id value) GS_ATTRIB_PRIVATE;
 
 /* Function to return the hash value for a small integer (used by NSNumber).
  */
