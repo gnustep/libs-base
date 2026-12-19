@@ -638,14 +638,15 @@ static NSDateFormatterBehavior _defaultBehavior = 0;
 
 - (void) setTwoDigitStartDate: (NSDate*)date
 {
-  GSPrivateFormatterRecord(&internal->_settings, @"twoDigitStartDate", date);
 #if GS_USE_ICU == 1
   UErrorCode err = U_ZERO_ERROR;
-  udat_set2DigitYearStart (internal->_formatter,
-                           ([date timeIntervalSince1970] * 1000.0),
-                           &err);
+
+  GSPrivateFormatterRecord(&internal->_settings, @"twoDigitStartDate", date);
+  udat_set2DigitYearStart(internal->_formatter,
+    ([date timeIntervalSince1970] * 1000.0),
+    &err);
 #else
-  return;
+  GSPrivateFormatterRecord(&internal->_settings, @"twoDigitStartDate", date);
 #endif
 }
 
