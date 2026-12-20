@@ -96,7 +96,6 @@ static gs_mutex_t		placeholderLock = GS_MUTEX_INIT_STATIC;
 @implementation NSArray
 
 static SEL	addSel;
-static SEL	appSel;
 static SEL	countSel;
 static SEL	eqSel;
 static SEL	oaiSel;
@@ -143,7 +142,6 @@ static SEL	rlSel;
       [self setVersion: 1];
 
       addSel = @selector(addObject:);
-      appSel = @selector(appendString:);
       countSel = @selector(count);
       eqSel = @selector(isEqual:);
       oaiSel = @selector(objectAtIndex:);
@@ -408,7 +406,7 @@ static SEL	rlSel;
 {
   NSArray	*copy = [NSArrayClass allocWithZone: zone];
 
-  return [copy initWithArray: self copyItems: YES];
+  return [copy initWithArray: self copyItems: NO];
 }
 
 - (NSUInteger) count

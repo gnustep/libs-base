@@ -158,7 +158,7 @@ static Class NSMutableSet_concrete_class;
 {
   NSSet	*copy = [NSSet_concrete_class allocWithZone: z];
 
-  return [copy initWithSet: self copyItems: YES];
+  return [copy initWithSet: self copyItems: NO];
 }
 
 /**

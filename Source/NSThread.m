@@ -229,7 +229,6 @@ GSPrivateThreadID()
 + (void) _endThread: (NSThread*)thread;
 @end
 
-static Class                    threadClass = Nil;
 static NSNotificationCenter     *nc = nil;
 static BOOL                     disableTraceLocks = NO;
 
@@ -956,7 +955,6 @@ unregisterActiveThread(NSThread *thread)
        * but we want to avoid initialising other classes while we are
        * initialising NSThread.
        */
-      threadClass = self;
       GSCurrentThread();
     }
 }

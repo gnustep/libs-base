@@ -421,6 +421,11 @@ static unsigned	systemVersion = MAX_SUPPORTED_SYSTEM_VERSION;
   return nil;
 }
 
+- (NSSet *) allowedClasses
+{
+  return nil;
+}
+
 - (void) encodeBool: (BOOL) aBool forKey: (NSString*)aKey
 {
   [self subclassResponsibility: _cmd];

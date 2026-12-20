@@ -289,7 +289,6 @@ static NSString		*_mainBundlePath = nil;
 static NSBundle		*_loadingBundle = nil;
 static NSBundle		*_gnustep_bundle = nil;
 static NSRecursiveLock	*load_lock = nil;
-static BOOL		_strip_after_loading = NO;
 
 /* List of framework linked in the _loadingBundle */
 static NSMutableArray	*_loadingFrameworks = nil;
@@ -3302,11 +3301,6 @@ IF_NO_ARC(
     }
 
   return newString;
-}
-
-+ (void) stripAfterLoading: (BOOL)flag
-{
-  _strip_after_loading = flag;
 }
 
 - (NSArray *) executableArchitectures

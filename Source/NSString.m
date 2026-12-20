@@ -1113,7 +1113,6 @@ GSStringFoldCaseWithLocale(NSString *input, id locale)
 //  methods to generate objects of unspecified subclasses.
 
 static NSStringEncoding _DefaultStringEncoding;
-static BOOL		_ByteEncodingOk;
 static const unichar byteOrderMark = 0xFEFF;
 static const unichar byteOrderMarkSwapped = 0xFFFE;
 
@@ -1363,7 +1362,6 @@ register_printf_atsign ()
       ranSel = @selector(rangeOfComposedCharacterSequenceAtIndex:);
 
       _DefaultStringEncoding = GSPrivateDefaultCStringEncoding();
-      _ByteEncodingOk = GSPrivateIsByteEncoding(_DefaultStringEncoding);
 
       NSStringClass = self;
       [self setVersion: 1];

@@ -62,6 +62,10 @@ gs_string_hash(const char *s)
 #import "GSInvocation.h"
 #import "GSPThread.h"
 
+/* Threads share a cached signature: methodInfo publishes a complete table. */
+#undef	_inf
+#define	_inf	((NSArgumentInfo*)__atomic_load_n(&_info, __ATOMIC_ACQUIRE))
+
 #ifdef HAVE_MALLOC_H
 #if !defined(__OpenBSD__)
 #include <malloc.h>
@@ -739,16 +743,23 @@ signatureSlotFor(const char *types)
 #endif
 	  GSIMapAddPair(&cacheTable, (GSIMapKey)buf, (GSIMapVal)(id)sig);
 
-	  /* buf and sig both outlive the process, so the table in front of
-	   * the map may hold them.
+	  /* If the fast lookup slot is not already occupied by another
+	   * signature which hashes to the same value, we populate it so
+	   * the next time this one is looked up it can be retrieved more
+	   * efficiently.
 	   */
-	  slot = (struct signature_slot*)
-	    malloc(sizeof(struct signature_slot));
-	  if (slot != NULL)
+	  slot = __atomic_load_n(&signatureSlots[index], __ATOMIC_ACQUIRE);
+	  if (NULL == slot)
 	    {
-	      slot->types = buf;
-	      slot->signature = sig;
-	      __atomic_store_n(&signatureSlots[index], slot, __ATOMIC_RELEASE);
+	      slot = (struct signature_slot*)
+		malloc(sizeof(struct signature_slot));
+	      if (slot != NULL)
+		{
+		  slot->types = buf;
+		  slot->signature = sig;
+		  __atomic_store_n(&signatureSlots[index],
+		    slot, __ATOMIC_RELEASE);
+		}
 	    }
 	}
       else
@@ -922,10 +933,13 @@ signatureSlotFor(const char *types)
 
 - (NSArgumentInfo*) methodInfo
 {
-  if (_inf == 0)
+  NSArgumentInfo	*info = _inf;
+
+  if (info == 0)
     {
       const char	*types = _methodTypes;
       char		*outTypes;
+      void		*published = 0;
       unsigned int	i;
 
       /* Allocate space enough for an NSArgumentInfo structure for each
@@ -933,19 +947,25 @@ signatureSlotFor(const char *types)
        * the type information for each argument as a nul terminated
        * string.
        */
-      outTypes = NSZoneMalloc(NSDefaultMallocZone(),
+      info = NSZoneMalloc(NSDefaultMallocZone(),
 	sizeof(NSArgumentInfo)*(_numArgs+1) + strlen(types)*2);
-      _info = (void*)outTypes;
-      outTypes = outTypes + sizeof(NSArgumentInfo)*(_numArgs+1);
+      outTypes = (char*)&info[_numArgs+1];
       /* Fill in the full argment information for each arg.
        */
       for (i = 0; i <= _numArgs; i++)
 	{
-	  types = next_arg(types, &_inf[i], outTypes);
+	  types = next_arg(types, &info[i], outTypes);
 	  outTypes += strlen(outTypes) + 1;
 	}
+      if (!__atomic_compare_exchange_n(&_info, &published, (void*)info, 0,
+	__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+	{
+	  /* Another thread was first. */
+	  NSZoneFree(NSDefaultMallocZone(), (void*)info);
+	  info = (NSArgumentInfo*)published;
+	}
     }
-  return _inf;
+  return info;
 }
 
 - (const char*) methodType

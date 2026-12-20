@@ -462,7 +462,7 @@ static NSMapTable	*attrNames = 0;
       xmlFreeDoc(lib);
     }
   RELEASE(_parent);
-  [super dealloc];
+  DEALLOC
 }
 
 /**
@@ -720,7 +720,7 @@ static NSMapTable	*nsNames = 0;
 - (void) dealloc
 {
   RELEASE(_parent);
-  [super dealloc];
+  DEALLOC
 }
 
 - (NSUInteger) hash
@@ -1045,13 +1045,13 @@ static NSMapTable	*nodeNames = 0;
 
 - (void) dealloc
 {
-  RELEASE(_parent);
   if (lib && _ownsLib)
     {
       xmlFreeNode(lib);
       lib = 0;
     }
-  [super dealloc];
+  RELEASE(_parent);
+  DEALLOC
 }
 
 /**
@@ -2022,7 +2022,7 @@ static NSString	*endMarker = @"At end of incremental parse";
       xmlFreeDoc(((xmlParserCtxtPtr)lib)->myDoc);
       xmlFreeParserCtxt(lib);
     }
-  [super dealloc];
+  DEALLOC
 }
 
 /**
@@ -3494,7 +3494,7 @@ fatalErrorFunction(void *ctx, const unsigned char *msg, ...)
     {
       free(lib);
     }
-  [super dealloc];
+  DEALLOC
 }
 
 /**
@@ -4115,7 +4115,7 @@ fatalErrorFunction(void *ctx, const unsigned char *msg, ...)
 {
   xmlXPathFreeObject (_lib);
   RELEASE (_context);
-  [super dealloc];
+  DEALLOC
 }
 @end
 
@@ -4311,7 +4311,7 @@ fatalErrorFunction(void *ctx, const unsigned char *msg, ...)
 {
   xmlXPathFreeContext (_lib);
   RELEASE (_document);
-  [super dealloc];
+  DEALLOC
 }
 @end
 
@@ -5614,7 +5614,7 @@ static void indentation(unsigned level, NSMutableString *str)
   [response release];
   [connectionURL release];
 #endif
-  [super dealloc];
+  DEALLOC
 }
 
 - (id) delegate

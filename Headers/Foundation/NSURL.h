@@ -70,7 +70,8 @@ enum
  * objects, but NSURL provides a simplified API wrapping these objects.
  */
 GS_EXPORT_CLASS
-@interface NSURL: NSObject <NSCoding, NSCopying, NSURLHandleClient>
+@interface NSURL: NSObject <NSCoding, NSSecureCoding, NSCopying,
+  NSURLHandleClient>
 {
 #if	GS_EXPOSE(NSURL)
 @private

@@ -141,15 +141,11 @@
 
 @implementation GSOrderedSet
 
-static Class	setClass;
-static Class	mutableSetClass;
 
 + (void) initialize
 {
   if (self == [GSOrderedSet class])
     {
-      setClass = [GSOrderedSet class];
-      mutableSetClass = [GSMutableOrderedSet class];
     }
 }
 

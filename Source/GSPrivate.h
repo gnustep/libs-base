@@ -32,6 +32,7 @@
 @class	_GSInsensitiveDictionary;
 @class	_GSMutableInsensitiveDictionary;
 
+@class	NSFormatter;
 @class	NSNotification;
 @class	NSPointerArray;
 @class	NSRecursiveLock;
@@ -505,6 +506,20 @@ typedef NSRange (*GSRSFunc)(id, id, unsigned, NSRange);
 GSRSFunc
 GSPrivateRangeOfString(NSString *receiver, NSString *target) GS_ATTRIB_PRIVATE;
 
+/* Sets a formatter's properties from the NS.attributes dictionary of a
+ * keyed archive: the keys in first, in that order, then the rest.
+ */
+void
+GSPrivateSetFormatterAttributes(NSFormatter *formatter,
+  NSDictionary *attributes, NSArray *first) GS_ATTRIB_PRIVATE;
+
+/* Keeps value as what was set for key in a formatter's settings, the
+ * NS.attributes dictionary of a keyed archive; nil removes the key.
+ */
+void
+GSPrivateFormatterRecord(NSMutableDictionary **settings, NSString *key,
+  id value) GS_ATTRIB_PRIVATE;
+
 /* Function to return the hash value for a small integer (used by NSNumber).
  */
 unsigned
@@ -647,6 +662,12 @@ GSAtomicMallocZone (void);
 uint32_t
 GSPrivateHash(uint32_t seed, const void *bytes, int length)
   GS_ATTRIB_PRIVATE;
+
+/* Hash a double by its value, so that numbers and dates that compare
+ * equal hash alike (0 and -0 included).  Defined in NSNumber.m.
+ */
+NSUInteger
+GSPrivateHashDouble(double value) GS_ATTRIB_PRIVATE;
 
 /* Incorporate 'l' bytes of data from the buffer pointed to by 'b' into
  * the hash state information pointed to by p0 and p1.

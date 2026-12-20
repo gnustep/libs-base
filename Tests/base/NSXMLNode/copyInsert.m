@@ -3,7 +3,7 @@
 
 int main()
 {
-  NSAutoreleasePool *arp = [NSAutoreleasePool new];
+  ENTER_POOL
   NSString *text = @"<a:R xmlns:a=\"urn:x\"><a:T id=\"1\"><a:N>n</a:N><a:M/></a:T></a:R>";
   NSXMLDocument *doc;
   NSXMLElement *t;
@@ -32,6 +32,6 @@ int main()
   PASS_EQUAL([t XMLString], @"<a:T id=\"1\"><a:N>n</a:N><a:M></a:M></a:T>",
     "the element copied from keeps what it had")
 
-  [arp release]; arp = nil;
+  LEAVE_POOL
   return 0;
 }

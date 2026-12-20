@@ -66,9 +66,11 @@ void objc_autoreleasePoolPop(void *pool);
    Thus memory for objects use grows, and grows, and... */
 static BOOL autorelease_enabled = YES;
 
+#if	!defined(ARC_RUNTIME)
 /* When the _released_count of a pool gets over this value, we raise
    an exception.  This can be adjusted with +setPoolCountThreshold */
 static unsigned pool_count_warning_threshold = UINT_MAX-1;
+#endif
 
 /* When the number of pools in a thread gets over this value, we raise
    an exception.  This can be adjusted with +setPoolNumberThreshold */
@@ -753,8 +755,12 @@ pop_pool_from_cache(struct autorelease_thread_vars *tv)
 
 + (void) setPoolCountThreshold: (unsigned)c
 {
+#if	defined(ARC_RUNTIME)
+  return;	// Not available
+#else
   if (c >= UINT_MAX) c = UINT_MAX - 1;
   pool_count_warning_threshold = c;
+#endif
 }
 
 + (void) setPoolNumberThreshold: (unsigned)c

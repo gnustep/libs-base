@@ -38,6 +38,7 @@
 
 #import "Foundation/NSArray.h"
 #import "Foundation/NSDate.h"
+#import "Foundation/NSHashTable.h"
 #import "Foundation/NSKeyedArchiver.h"
 #import "Foundation/NSDictionary.h"
 #import "Foundation/NSEnumerator.h"
@@ -48,8 +49,13 @@
 #import "Foundation/NSNull.h"
 #import "Foundation/NSScanner.h"
 #import "Foundation/NSValue.h"
+#import "Foundation/NSData.h"
+#import "Foundation/NSOrderedSet.h"
+#import "Foundation/NSURL.h"
+#import "Foundation/NSUUID.h"
 
 #import "GSPrivate.h"
+#import "GSPThread.h"
 
 // For pow()
 #include <math.h>
@@ -63,6 +69,81 @@
 /* Object to represent the expression beign evaluated.
  */
 static NSExpression	*evaluatedObjectExpression = nil;
+
+/* Predicates and expressions read with secure coding, which do not evaluate
+ * until -allowEvaluation is sent to them.  They are held here rather than
+ * flagged in an instance variable so that the public classes keep their
+ * layout; the count lets evaluation skip the lock when there are none.
+ */
+static gs_mutex_t	evaluationLock = GS_MUTEX_INIT_STATIC;
+static NSHashTable	*evaluationDisabled = 0;
+static NSUInteger	evaluationDisabledCount = 0;
+
+static void
+disableEvaluation(id object)
+{
+  GS_MUTEX_LOCK(evaluationLock);
+  if (0 == evaluationDisabled)
+    {
+      evaluationDisabled
+	= NSCreateHashTable(NSNonOwnedPointerHashCallBacks, 0);
+    }
+  NSHashInsertIfAbsent(evaluationDisabled, object);
+  evaluationDisabledCount = NSCountHashTable(evaluationDisabled);
+  GS_MUTEX_UNLOCK(evaluationLock);
+}
+
+static void
+enableEvaluation(id object)
+{
+  if (evaluationDisabledCount > 0)
+    {
+      GS_MUTEX_LOCK(evaluationLock);
+      NSHashRemove(evaluationDisabled, object);
+      evaluationDisabledCount = NSCountHashTable(evaluationDisabled);
+      GS_MUTEX_UNLOCK(evaluationLock);
+    }
+}
+
+static void
+checkEvaluation(id object, NSString *kind)
+{
+  if (evaluationDisabledCount > 0)
+    {
+      BOOL	disabled;
+
+      GS_MUTEX_LOCK(evaluationLock);
+      disabled = (NSHashGet(evaluationDisabled, object) != 0);
+      GS_MUTEX_UNLOCK(evaluationLock);
+      if (disabled)
+	{
+	  [NSException raise: NSInternalInconsistencyException
+		      format: @"This %@ has evaluation disabled", kind];
+	}
+    }
+}
+
+/* Decodes the object for key, which may be a kind of one of classes, or of
+ * a class the caller of the unarchiver allowed.
+ */
+static id
+decodeAllowing(NSCoder *coder, NSString *key, NSSet *classes)
+{
+  NSSet	*allowed;
+
+  if (NO == [coder requiresSecureCoding])
+    {
+      return [coder decodeObjectForKey: key];
+    }
+  allowed = [coder allowedClasses];
+  if (allowed != nil)
+    {
+      classes = [classes setByAddingObjectsFromSet: allowed];
+    }
+  return [coder decodeObjectOfClasses: classes forKey: key];
+}
+
+#define	ALLOW(...)	[NSSet setWithObjects: __VA_ARGS__, nil]
 
 extern void     GSPropertyListMake(id,NSDictionary*,BOOL,BOOL,unsigned,id*);
 
@@ -112,7 +193,7 @@ extern void     GSPropertyListMake(id,NSDictionary*,BOOL,BOOL,unsigned,id*);
  * OS X archives it, with a class for each family of operators.  It exists
  * for archiving alone and holds what the predicate holds.
  */
-@interface GSPredicateOperator : NSObject
+@interface GSPredicateOperator : NSObject <NSSecureCoding>
 {
   @public
   NSPredicateOperatorType	_type;
@@ -555,6 +636,7 @@ argumentsFromFormat(NSString *format, va_list args)
 - (BOOL) evaluateWithObject: (id)object
       substitutionVariables: (GS_GENERIC_CLASS(NSDictionary, NSString*, id)*)variables
 {
+  checkEvaluation(self, @"predicate");
   return [[self predicateWithSubstitutionVariables: variables]
                                 evaluateWithObject: object];
 }
@@ -575,6 +657,31 @@ argumentsFromFormat(NSString *format, va_list args)
   // FIXME
   [self subclassResponsibility: _cmd];
   return self;
+}
+
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
+- (id) awakeAfterUsingCoder: (NSCoder *)coder
+{
+  if ([coder requiresSecureCoding])
+    {
+      disableEvaluation(self);
+    }
+  return self;
+}
+
+- (void) allowEvaluation
+{
+  enableEvaluation(self);
+}
+
+- (void) dealloc
+{
+  enableEvaluation(self);
+  [super dealloc];
 }
 
 #if OS_API_VERSION(MAC_OS_X_VERSION_10_6, GS_API_LATEST)
@@ -604,6 +711,7 @@ argumentsFromFormat(NSString *format, va_list args)
 
 - (BOOL) evaluateWithObject: (id)object
 {
+  checkEvaluation(self, @"predicate");
   return YES;
 }
 
@@ -650,6 +758,7 @@ argumentsFromFormat(NSString *format, va_list args)
 
 - (BOOL) evaluateWithObject: (id)object
 {
+  checkEvaluation(self, @"predicate");
   return NO;
 }
 
@@ -830,7 +939,8 @@ argumentsFromFormat(NSString *format, va_list args)
     {
       type = (NSCompoundPredicateType)
 	[coder decodeIntForKey: @"NSCompoundPredicateType"];
-      subs = [coder decodeObjectForKey: @"NSSubpredicates"];
+      subs = decodeAllowing(coder, @"NSSubpredicates",
+	ALLOW([NSArray class], [NSPredicate class]));
     }
   else
     {
@@ -844,6 +954,12 @@ argumentsFromFormat(NSString *format, va_list args)
   return [self initWithType: type subpredicates: subs];
 }
 
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_subs makeObjectsPerformSelector: @selector(allowEvaluation)];
+}
+
 @end
 
 @implementation GSAndCompoundPredicate
@@ -853,6 +969,7 @@ argumentsFromFormat(NSString *format, va_list args)
   NSEnumerator	*e = [_subs objectEnumerator];
   NSPredicate	*p;
 
+  checkEvaluation(self, @"predicate");
   while ((p = [e nextObject]) != nil)
     {
       if ([p evaluateWithObject: object] == NO)
@@ -920,6 +1037,7 @@ argumentsFromFormat(NSString *format, va_list args)
   NSEnumerator	*e = [_subs objectEnumerator];
   NSPredicate	*p;
 
+  checkEvaluation(self, @"predicate");
   while ((p = [e nextObject]) != nil)
     {
       if ([p evaluateWithObject: object] == YES)
@@ -963,6 +1081,7 @@ argumentsFromFormat(NSString *format, va_list args)
 {
   NSPredicate *sub = [_subs objectAtIndex: 0];
 
+  checkEvaluation(self, @"predicate");
   return ![sub evaluateWithObject: object];
 }
 
@@ -982,6 +1101,11 @@ argumentsFromFormat(NSString *format, va_list args)
 @end
 
 @implementation GSPredicateOperator
+
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
 
 + (id) operatorForType: (NSPredicateOperatorType)type
 	      modifier: (NSComparisonPredicateModifier)modifier
@@ -1132,8 +1256,8 @@ argumentsFromFormat(NSString *format, va_list args)
     }
   if ([coder containsValueForKey: @"NSSelectorName"])
     {
-      _selector
-	= NSSelectorFromString([coder decodeObjectForKey: @"NSSelectorName"]);
+      _selector = NSSelectorFromString(decodeAllowing(coder,
+	@"NSSelectorName", ALLOW([NSString class])));
     }
 
   return self;
@@ -1750,8 +1874,12 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 
 - (BOOL) evaluateWithObject: (id)object
 {
-  id leftValue = [_left expressionValueWithObject: object context: nil];
-  id rightValue = [_right expressionValueWithObject: object context: nil];
+  id leftValue;
+  id rightValue;
+
+  checkEvaluation(self, @"predicate");
+  leftValue = [_left expressionValueWithObject: object context: nil];
+  rightValue = [_right expressionValueWithObject: object context: nil];
 
   if (_modifier == NSDirectPredicateModifier)
     {
@@ -1841,9 +1969,12 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
     {
       GSPredicateOperator	*op;
 
-      left = [coder decodeObjectForKey: @"NSLeftExpression"];
-      right = [coder decodeObjectForKey: @"NSRightExpression"];
-      op = [coder decodeObjectForKey: @"NSPredicateOperator"];
+      left = decodeAllowing(coder, @"NSLeftExpression",
+	ALLOW([NSExpression class]));
+      right = decodeAllowing(coder, @"NSRightExpression",
+	ALLOW([NSExpression class]));
+      op = decodeAllowing(coder, @"NSPredicateOperator",
+	ALLOW([GSPredicateOperator class]));
       if (NO == [op isKindOfClass: [GSPredicateOperator class]])
 	{
 	  DESTROY(self);
@@ -1885,6 +2016,13 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 			     modifier: modifier
 				 type: type
 			      options: options];
+}
+
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_left allowEvaluation];
+  [_right allowEvaluation];
 }
 
 @end
@@ -2368,6 +2506,31 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
   return nil;
 }
 
++ (BOOL) supportsSecureCoding
+{
+  return YES;
+}
+
+- (id) awakeAfterUsingCoder: (NSCoder *)coder
+{
+  if ([coder requiresSecureCoding])
+    {
+      disableEvaluation(self);
+    }
+  return self;
+}
+
+- (void) allowEvaluation
+{
+  enableEvaluation(self);
+}
+
+- (void) dealloc
+{
+  enableEvaluation(self);
+  [super dealloc];
+}
+
 - (id) _expressionWithSubstitutionVariables: (NSDictionary *)variables
 {
   [self subclassResponsibility: _cmd];
@@ -2428,13 +2591,18 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 	{
 	  NSString	*name;
 
-	  name = [coder decodeObjectForKey: @"NSConstantValueClassName"];
+	  name = decodeAllowing(coder, @"NSConstantValueClassName",
+	    ALLOW([NSString class]));
 	  ASSIGN(_className, name);
 	  ASSIGN(_obj, (id)NSClassFromString(name));
 	}
       else
 	{
-	  ASSIGN(_obj, [coder decodeObjectForKey: @"NSConstantValue"]);
+	  ASSIGN(_obj, decodeAllowing(coder, @"NSConstantValue",
+	    ALLOW([NSString class], [NSNumber class], [NSDate class],
+	      [NSData class], [NSArray class], [NSDictionary class],
+	      [NSSet class], [NSOrderedSet class], [NSNull class],
+	      [NSURL class], [NSUUID class])));
 	}
     }
   else
@@ -2514,6 +2682,7 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
+  checkEvaluation(self, @"expression");
   if ([_obj isKindOfClass: [NSArray class]])
     {
       NSUInteger	count = [(NSArray*)_obj count];
@@ -2595,6 +2764,12 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
   return RETAIN([NSExpression expressionForEvaluatedObject]);
 }
 
+/* What is read is the shared expression, which evaluates to its argument. */
+- (id) awakeAfterUsingCoder: (NSCoder *)coder
+{
+  return self;
+}
+
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
@@ -2639,7 +2814,8 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
     {
       if ([coder allowsKeyedCoding])
 	{
-	  ASSIGN(_variable, [coder decodeObjectForKey: @"NSVariable"]);
+	  ASSIGN(_variable, decodeAllowing(coder, @"NSVariable",
+	    ALLOW([NSString class])));
 	}
       else
 	{
@@ -2671,6 +2847,7 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
+  checkEvaluation(self, @"expression");
   return [context objectForKey: _variable];
 }
 
@@ -2759,10 +2936,12 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 
   if ([coder allowsKeyedCoding])
     {
-      NSArray		*arguments = [coder decodeObjectForKey: @"NSArguments"];
-      id		first = ([arguments count] > 0
+      NSArray	*arguments = decodeAllowing(coder, @"NSArguments",
+	ALLOW([NSArray class], [NSExpression class]));
+      id	first = ([arguments count] > 0
 	? [arguments objectAtIndex: 0] : nil);
-      NSExpression	*operand = [coder decodeObjectForKey: @"NSOperand"];
+      NSExpression	*operand = decodeAllowing(coder, @"NSOperand",
+	ALLOW([NSExpression class]));
 
       if ([first isKindOfClass: [GSKeyPathSpecifierExpression class]])
 	{
@@ -2770,7 +2949,8 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 	}
       else if ([coder containsValueForKey: @"NSKeyPath"])
 	{
-	  ASSIGN(_keyPath, [coder decodeObjectForKey: @"NSKeyPath"]);
+	  ASSIGN(_keyPath, decodeAllowing(coder, @"NSKeyPath",
+	    ALLOW([NSString class])));
 	}
 
       /* A key path reached through something else - $source.author, which
@@ -2819,6 +2999,7 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
+  checkEvaluation(self, @"expression");
   return [object valueForKeyPath: _keyPath];
 }
 
@@ -2890,7 +3071,8 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
     {
       if ([coder allowsKeyedCoding])
 	{
-	  ASSIGN(_keyPath, [coder decodeObjectForKey: @"NSKeyPath"]);
+	  ASSIGN(_keyPath, decodeAllowing(coder, @"NSKeyPath",
+	    ALLOW([NSString class])));
 	}
       else
 	{
@@ -2904,6 +3086,13 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 @end
 
 @implementation GSBinaryExpression
+
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_left allowEvaluation];
+  [_right allowEvaluation];
+}
 
 - (void) encodeWithCoder: (NSCoder *)coder
 {
@@ -2931,8 +3120,10 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 	[coder decodeIntForKey: @"NSExpressionType"]];
       if (self != nil)
 	{
-	  ASSIGN(_left, [coder decodeObjectForKey: @"NSLeftExpression"]);
-	  ASSIGN(_right, [coder decodeObjectForKey: @"NSRightExpression"]);
+	  ASSIGN(_left, decodeAllowing(coder, @"NSLeftExpression",
+	    ALLOW([NSExpression class])));
+	  ASSIGN(_right, decodeAllowing(coder, @"NSRightExpression",
+	    ALLOW([NSExpression class])));
 	}
     }
   else
@@ -3040,6 +3231,7 @@ GSICUStringMatchesRegex(NSString *string, NSString *regex, NSStringCompareOption
 - (id) expressionValueWithObject: (id)object
                          context: (NSMutableDictionary *)context
 {
+  checkEvaluation(self, @"expression");
   object = [_left expressionValueWithObject: object context: context];
   return [_right expressionValueWithObject: object context: context];
 }
@@ -3095,12 +3287,15 @@ do { \
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
-  id leftValue = [_left expressionValueWithObject: object context: context];
-  id rightValue = [_right expressionValueWithObject: object context: context];
+  id leftValue;
+  id rightValue;
   NSSet *leftSet = nil;
   NSSet *rightSet = nil;
   NSMutableSet *result = nil;
 
+  checkEvaluation(self, @"expression");
+  leftValue = [_left expressionValueWithObject: object context: context];
+  rightValue = [_right expressionValueWithObject: object context: context];
   CHECK_SETS;
     
   result = [NSMutableSet setWithSet: leftSet];
@@ -3121,12 +3316,15 @@ do { \
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
-  id leftValue = [_left expressionValueWithObject: object context: context];
-  id rightValue = [_right expressionValueWithObject: object context: context];
+  id leftValue;
+  id rightValue;
   NSSet *leftSet = nil;
   NSSet *rightSet = nil;
   NSMutableSet *result = nil;
 
+  checkEvaluation(self, @"expression");
+  leftValue = [_left expressionValueWithObject: object context: context];
+  rightValue = [_right expressionValueWithObject: object context: context];
   CHECK_SETS;
   
   result = [NSMutableSet setWithSet: leftSet];
@@ -3147,12 +3345,15 @@ do { \
 - (id) expressionValueWithObject: (id)object
 			 context: (NSMutableDictionary *)context
 {
-  id leftValue = [_left expressionValueWithObject: object context: context];
-  id rightValue = [_right expressionValueWithObject: object context: context];
+  id leftValue;
+  id rightValue;
   NSSet *leftSet = nil;
   NSSet *rightSet = nil;
   NSMutableSet *result = nil;
 
+  checkEvaluation(self, @"expression");
+  leftValue = [_left expressionValueWithObject: object context: context];
+  rightValue = [_right expressionValueWithObject: object context: context];
   CHECK_SETS;
   
   result = [NSMutableSet setWithSet: leftSet];
@@ -3164,6 +3365,13 @@ do { \
 @end
 
 @implementation GSSubqueryExpression
+
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_collection allowEvaluation];
+  [_subpredicate allowEvaluation];
+}
 
 - (void) encodeWithCoder: (NSCoder *)coder
 {
@@ -3189,9 +3397,12 @@ do { \
     {
       if ([coder allowsKeyedCoding])
 	{
-	  ASSIGN(_collection, [coder decodeObjectForKey: @"NSCollection"]);
-	  ASSIGN(_variable, [coder decodeObjectForKey: @"NSVariable"]);
-	  ASSIGN(_subpredicate, [coder decodeObjectForKey: @"NSSubpredicate"]);
+	  ASSIGN(_collection, decodeAllowing(coder, @"NSCollection",
+	    ALLOW([NSExpression class])));
+	  ASSIGN(_variable, decodeAllowing(coder, @"NSVariable",
+	    ALLOW([NSString class], [NSExpression class])));
+	  ASSIGN(_subpredicate, decodeAllowing(coder, @"NSSubpredicate",
+	    ALLOW([NSPredicate class])));
 	}
       else
 	{
@@ -3272,10 +3483,11 @@ do { \
   id			collection;
   NSMutableArray	*result;
 
+  checkEvaluation(self, @"expression");
   collection = [_collection expressionValueWithObject: object context: context];
   if (nil == collection)
     {
-      return [NSArray array];
+      return nil;
     }
   if (NO == [collection respondsToSelector: @selector(objectEnumerator)])
     {
@@ -3324,6 +3536,12 @@ do { \
 
 @implementation GSAggregateExpression
 
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_collection makeObjectsPerformSelector: @selector(allowEvaluation)];
+}
+
 - (void) encodeWithCoder: (NSCoder *)coder
 {
   if ([coder allowsKeyedCoding])
@@ -3344,7 +3562,8 @@ do { \
     {
       if ([coder allowsKeyedCoding])
 	{
-	  ASSIGN(_collection, [coder decodeObjectForKey: @"NSCollection"]);
+	  ASSIGN(_collection, decodeAllowing(coder, @"NSCollection",
+	    ALLOW([NSArray class], [NSExpression class])));
 	}
       else
 	{
@@ -3404,6 +3623,7 @@ do { \
   NSMutableArray	*result = [NSMutableArray arrayWithCapacity:
 						    [_collection count]];
 
+  checkEvaluation(self, @"expression");
   GS_FOR_IN(NSExpression*, exp, _collection)
     {
       NSExpression *value;
@@ -3418,6 +3638,12 @@ do { \
 @end
 
 @implementation GSFunctionExpression
+
+- (void) allowEvaluation
+{
+  [super allowEvaluation];
+  [_args makeObjectsPerformSelector: @selector(allowEvaluation)];
+}
 
 - (NSArray *) arguments
 {
@@ -3466,9 +3692,12 @@ do { \
 
   if ([coder allowsKeyedCoding])
     {
-      name = [coder decodeObjectForKey: @"NSSelectorName"];
-      args = [coder decodeObjectForKey: @"NSArguments"];
-      operand = [coder decodeObjectForKey: @"NSOperand"];
+      name = decodeAllowing(coder, @"NSSelectorName",
+	ALLOW([NSString class]));
+      args = decodeAllowing(coder, @"NSArguments",
+	ALLOW([NSArray class], [NSExpression class]));
+      operand = decodeAllowing(coder, @"NSOperand",
+	ALLOW([NSExpression class]));
     }
   else
     {
@@ -3582,6 +3811,7 @@ do { \
   NSMutableArray	*eargs = [NSMutableArray arrayWithCapacity: _argc];
   unsigned int i;
 
+  checkEvaluation(self, @"expression");
   for (i = 0; i < _argc; i++)
     {
       [eargs addObject: [[_args objectAtIndex: i] 
@@ -3986,9 +4216,12 @@ do { \
 
   if ([coder allowsKeyedCoding])
     {
-      name = [coder decodeObjectForKey: @"NSSelectorName"];
-      target = [coder decodeObjectForKey: @"NSOperand"];
-      args = [coder decodeObjectForKey: @"NSArguments"];
+      name = decodeAllowing(coder, @"NSSelectorName",
+	ALLOW([NSString class]));
+      target = decodeAllowing(coder, @"NSOperand",
+	ALLOW([NSExpression class]));
+      args = decodeAllowing(coder, @"NSArguments",
+	ALLOW([NSArray class], [NSExpression class]));
     }
   else
     {
@@ -4168,9 +4401,11 @@ do { \
     }
   if ([coder allowsKeyedCoding])
     {
-      ASSIGN(_request, [coder decodeObjectForKey: @"NSFRExpression"]);
+      ASSIGN(_request, decodeAllowing(coder, @"NSFRExpression",
+	ALLOW([NSExpression class])));
       ASSIGN(_contextExpression,
-	[coder decodeObjectForKey: @"NSMOCExpression"]);
+	decodeAllowing(coder, @"NSMOCExpression",
+	ALLOW([NSExpression class])));
       _countOnly = [coder decodeBoolForKey: @"NSCountOnlyFlag"];
     }
   else

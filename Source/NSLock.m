@@ -55,11 +55,6 @@ static Class    tracedConditionLockClass = Nil;
 static Class    tracedLockClass = Nil;
 static Class    tracedRecursiveLockClass = Nil;
 
-static Class    untracedConditionClass = Nil;
-static Class    untracedConditionLockClass = Nil;
-static Class    untracedLockClass = Nil;
-static Class    untracedRecursiveLockClass = Nil;
-
 static BOOL     traceLocks = NO;
 
 @implementation NSObject (GSTraceLocks)
@@ -346,11 +341,6 @@ NSString *NSLockException = @"NSLockException";
       tracedConditionLockClass = [GSTracedConditionLock class];
       tracedLockClass = [GSTracedLock class];
       tracedRecursiveLockClass = [GSTracedRecursiveLock class];
-
-      untracedConditionClass = [GSUntracedCondition class];
-      untracedConditionLockClass = [GSUntracedConditionLock class];
-      untracedLockClass = [GSUntracedLock class];
-      untracedRecursiveLockClass = [GSUntracedRecursiveLock class];
     }
 }
 

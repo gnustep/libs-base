@@ -65,7 +65,7 @@ enum
 typedef NSUInteger NSExpressionType;
 
 GS_EXPORT_CLASS
-@interface NSExpression : NSObject <NSCoding, NSCopying>
+@interface NSExpression : NSObject <NSCopying, NSSecureCoding>
 {
 #if	GS_EXPOSE(NSExpression)
   NSExpressionType _type;
@@ -116,6 +116,13 @@ GS_EXPORT_CLASS
 - (NSString *) keyPath;
 - (NSExpression *) operand;
 - (NSString *) variable;
+#if OS_API_VERSION(MAC_OS_X_VERSION_10_9, GS_API_LATEST)
+/** An expression read with secure coding raises if it is evaluated before
+ * this is sent to it.  Sending it allows evaluation of the expressions it
+ * is made of as well.
+ */
+- (void) allowEvaluation;
+#endif
 
 #if OS_API_VERSION(MAC_OS_X_VERSION_10_5, GS_API_LATEST)
 - (id) collection;

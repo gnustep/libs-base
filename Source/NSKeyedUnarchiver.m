@@ -856,6 +856,11 @@ GSNSErrorFromUnarchiverException(NSException *exception)
   return nil;
 }
 
+- (NSSet *) allowedClasses
+{
+  return AUTORELEASE([_allowedClasses copy]);
+}
+
 - (id) decodeObjectOfClasses: (NSSet *)classes forKey: (NSString *)key
 {
   NSSet	*saved = _allowedClasses;

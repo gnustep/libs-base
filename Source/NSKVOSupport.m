@@ -71,6 +71,7 @@ _NSKVCSplitKeypath(NSString *keyPath, NSString **pRemainder)
 @synthesize keypathObserver = _keypathObserver;
 @synthesize restOfKeypathObserver = _restOfKeypathObserver;
 @synthesize restOfKeypathRelay = _restOfKeypathRelay;
+@synthesize restOfKeypathValue = _restOfKeypathValue;
 @synthesize dependentObservers = _dependentObservers;
 @synthesize object = _object;
 @synthesize key = _key;
@@ -103,6 +104,7 @@ _NSKVCSplitKeypath(NSString *keyPath, NSString **pRemainder)
   [_dependentObservers release];
   [_restOfKeypathObserver release];
   [_restOfKeypathRelay release];
+  [_restOfKeypathValue release];
   [_affectedObservers release];
   [super dealloc];
 }
@@ -294,6 +296,63 @@ static NSDictionary *_kvoSettingChange = nil;
 @end
 
 
+// ########### Dependency Key
+/* Identifies a node (an observable value) in the observer graph while
+ * dependencies are expanded.  Nodes are compared by object identity, never
+ * with -isEqual: of the observed object, which may be expensive or may
+ * consider distinct objects equal.
+ */
+@interface _NSKVODependencyKey : NSObject
+{
+  id		_object;
+  NSString	*_key;
+}
+- (instancetype) initWithObject: (id)object key: (NSString*)key;
+@end
+
+@implementation _NSKVODependencyKey
+
+- (instancetype) initWithObject: (id)object key: (NSString*)key
+{
+  if ((self = [super init]) != nil)
+    {
+      _object = RETAIN(object);
+      _key = RETAIN(key ?: @"");
+    }
+  return self;
+}
+
+- (void) dealloc
+{
+  RELEASE(_object);
+  RELEASE(_key);
+  DEALLOC
+}
+
+- (NSUInteger) hash
+{
+  return ((NSUInteger)(uintptr_t)_object >> 4) ^ [_key hash];
+}
+
+- (BOOL) isEqual: (id)other
+{
+  _NSKVODependencyKey	*o;
+
+  if (other == self)
+    {
+      return YES;
+    }
+  if (NO == [other isKindOfClass: [_NSKVODependencyKey class]])
+    {
+      return NO;
+    }
+  o = (_NSKVODependencyKey*)other;
+  return o->_object == _object && [o->_key isEqualToString: _key];
+}
+
+@end
+
+
 // ########### Object - level Observation Info
 @implementation _NSKVOObservationInfo
 - (instancetype) init
@@ -422,10 +481,8 @@ static NSDictionary *_kvoSettingChange = nil;
  * using a combination of the object pointer and the name of the value */
 - (id) dependencyKeyForObject: (id)object key: (NSString *)key
 {
-  return [NSArray arrayWithObjects:
-                   (object ?: [NSNull null]),
-                   (key ?: @""),
-                   nil];
+  return AUTORELEASE([[_NSKVODependencyKey alloc] initWithObject: object
+							     key: key]);
 }
 
 - (void) pushObserverToCurrentAncestorStack: (_NSKVOKeyObserver *)keyObserver
@@ -659,6 +716,7 @@ _attachRestOfKeypath(_NSKVOKeyObserver *keyObserver)
       return;
     }
 
+  keyObserver.restOfKeypathValue = value;
   if (_registersObservationsItself(value))
     {
       _NSKVOForwardingRelay *relay;
@@ -692,6 +750,7 @@ _detachRestOfKeypath(_NSKVOKeyObserver *keyObserver)
       _removeKeyObserver(keyObserver.restOfKeypathObserver);
       keyObserver.restOfKeypathObserver = nil;
     }
+  keyObserver.restOfKeypathValue = nil;
 }
 
 // Add all observers with declared dependencies on this one:

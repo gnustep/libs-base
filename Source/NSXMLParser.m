@@ -43,7 +43,7 @@
 
 static  NSNull  *null = nil;
 
-/* We always have the native (sloppy) parser, and can get that behavior
+/* We always have the native parser, and can get that behavior
  * by using the GSSloppyXMLParser class.
  * With libxml2 we have a stricter parser (which will break on some OSX
  * property lists) available using GSStrictXMLParser.
@@ -169,26 +169,24 @@ static SEL	foundIgnorableSel;
 #define	this	((GSXMLParserIvars*)_parser)
 #define	_del	((id)_handler)
 
-static	Class	sloppy = Nil;
-static	Class	strict = Nil;
+static	Class	concrete = Nil;
 
 + (id) allocWithZone: (NSZone*)z
 {
   if (self == [NSXMLParser class])
     {
-#if	 defined(HAVE_LIBXML)
-      return NSAllocateObject(strict, 0, z);
-#else
-      return NSAllocateObject(sloppy, 0, z);
-#endif
+      return NSAllocateObject(concrete, 0, z);
     }
   return NSAllocateObject(self, 0, z);
 }
 
 + (void) initialize
 {
-  sloppy = [GSSloppyXMLParser class];
-  strict = [GSStrictXMLParser class];
+#if	 defined(HAVE_LIBXML)
+  concrete = [GSStrictXMLParser class];
+#else
+  concrete = [GSSloppyXMLParser class];
+#endif
   if (null == nil)
     {
       null = RETAIN([NSNull null]);

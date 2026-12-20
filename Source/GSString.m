@@ -648,8 +648,6 @@ static Class GSMutableStringClass = 0;
 static Class NSConstantStringClass = 0;
 
 static SEL	cMemberSel;
-static SEL	convertSel;
-static BOOL	(*convertImp)(id, SEL, NSStringEncoding);
 static SEL	equalSel;
 static BOOL	(*equalImp)(id, SEL, id);
 static SEL	hashSel;
@@ -715,9 +713,6 @@ setup(BOOL rerun)
        * provided in the abstract rolot cllass of the cluster.
        */
       cMemberSel = @selector(characterIsMember:);
-      convertSel = @selector(canBeConvertedToEncoding:);
-      convertImp = (BOOL (*)(id, SEL, NSStringEncoding))
-	[NSStringClass instanceMethodForSelector: convertSel];
       equalSel = @selector(isEqualToString:);
       equalImp = (BOOL (*)(id, SEL, id))
 	[NSStringClass instanceMethodForSelector: equalSel];

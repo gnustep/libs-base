@@ -142,7 +142,6 @@ static SEL finalize_sel;
 static IMP finalize_imp;
 
 typedef void (*GSVoidMethodIMP)(id, SEL);
-static Class	NSConstantStringClass;
 
 @class	NSDataMalloc;
 @class	NSMutableDataMalloc;
@@ -1159,7 +1158,7 @@ static id gs_weak_load(id obj)
 
       /* Make sure the constant string class works.
        */
-      NSConstantStringClass = [NSString constantStringClass];
+      [NSString constantStringClass];
 
       /* Determine zombie management flags and set up a map to store
        * information about zombie objects.

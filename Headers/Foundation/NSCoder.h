@@ -381,6 +381,13 @@ GS_EXPORT_CLASS
 - (id) decodeObjectOfClasses: (NSSet *)classes forKey: (NSString *)key;
 
 #endif
+
+#if OS_API_VERSION(MAC_OS_X_VERSION_10_13, GS_API_LATEST)
+/** The classes an object decoded now may be a kind of, when secure coding
+ * is required, or nil.
+ */
+- (NSSet *) allowedClasses;
+#endif
 @end
 
 #if	defined(__cplusplus)
