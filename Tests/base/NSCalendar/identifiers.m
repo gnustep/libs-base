@@ -57,13 +57,13 @@ int main()
 
 
     PASS_EQUAL(NSCalendarIdentifierISO8601, @"iso8601",
-      "NSCalendarIdentifierISO8601 is ICU's name");
+      "NSCalendarIdentifierISO8601 is ICU's name")
     PASS_EQUAL(NSCalendarIdentifierEthiopicAmeteMihret, @"ethiopic",
-      "NSCalendarIdentifierEthiopicAmeteMihret is ICU's name");
+      "NSCalendarIdentifierEthiopicAmeteMihret is ICU's name")
     PASS_EQUAL(NSCalendarIdentifierIslamicTabular, @"islamic-tbla",
-      "NSCalendarIdentifierIslamicTabular is ICU's name");
+      "NSCalendarIdentifierIslamicTabular is ICU's name")
     PASS_EQUAL(NSCalendarIdentifierIslamicUmmAlQura, @"islamic-umalqura",
-      "NSCalendarIdentifierIslamicUmmAlQura is ICU's name");
+      "NSCalendarIdentifierIslamicUmmAlQura is ICU's name")
     {
       NSString	*known[] = { NSCalendarIdentifierGregorian,
 	NSCalendarIdentifierISO8601, NSCalendarIdentifierHebrew,
@@ -75,28 +75,30 @@ int main()
 	{
 	  PASS_EQUAL([[NSCalendar calendarWithIdentifier: known[i]]
 	    calendarIdentifier], known[i],
-	    "+calendarWithIdentifier: %s", [known[i] UTF8String]);
+	    "+calendarWithIdentifier: %s", [known[i] UTF8String])
 	}
       PASS([NSCalendar calendarWithIdentifier: @"bogus"] == nil,
-	"+calendarWithIdentifier: an unknown identifier");
+	"+calendarWithIdentifier: an unknown identifier")
       PASS([NSCalendar calendarWithIdentifier: @"gregory"] == nil,
-	"+calendarWithIdentifier: the BCP 47 name is not an identifier");
+	"+calendarWithIdentifier: the BCP 47 name is not an identifier")
       iso = [NSCalendar calendarWithIdentifier: NSCalendarIdentifierISO8601];
       PASS([iso firstWeekday] == 2 && [iso minimumDaysInFirstWeek] == 4,
-	"the ISO 8601 calendar's weeks start on Monday with four days");
+	"the ISO 8601 calendar's weeks start on Monday with four days")
     }
 
     setup(@"UTC", @"en_US");
     c = YMD(2024, 1, 1, 10, X, X);
     [c setCalendar: cal];
-    PASS([c calendar] != cal, "-setCalendar: copies the calendar");
+    PASS([c calendar] != cal, "-setCalendar: copies the calendar")
     [cal setTimeZone: [NSTimeZone timeZoneWithName: @"Asia/Tokyo"]];
-    PASS([[[c calendar] timeZone] isEqual: [NSTimeZone timeZoneWithName: @"UTC"]],
-      "a calendar set in components is not changed with the original");
-    PASS([cal copy] != cal, "-copy of a calendar is a new calendar");
+    PASS([[[c calendar] timeZone]
+      isEqual: [NSTimeZone timeZoneWithName: @"UTC"]],
+      "a calendar set in components is not changed with the original")
+    PASS(AUTORELEASE([cal copy]) != cal,
+      "-copy of a calendar is a new calendar")
     [cal setFirstWeekday: 3];
     PASS([AUTORELEASE([cal copy]) firstWeekday] == 3,
-      "-copy keeps the first weekday");
+      "-copy keeps the first weekday")
 
     RELEASE(cal);
   END_SET("NSCalendar identifiers")
