@@ -301,7 +301,7 @@ GSNSErrorFromUnarchiverException(NSException *exception)
 	/* The initialiser should have release its receiver when it raised
 	 * the exception, but we need to remove it from the array too.
 	 */
-	GSIArraySetItemAtIndex(_objMap, (GSIArrayItem)nil, index);
+	GSIArraySetItemAtIndex(_objMap, (GSIArrayItem)(id)nil, index);
 	[localException raise];
       NS_ENDHANDLER
 
