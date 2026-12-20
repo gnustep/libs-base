@@ -280,7 +280,7 @@ GSNSErrorFromUnarchiverException(NSException *exception)
 	    }
 	}
 
-      if (_requiresSecureCoding == YES)
+      if (_requiresSecureCoding)
 	{
 	  [self _validateSecureClass: c named: classname];
 	}
@@ -295,7 +295,16 @@ GSNSErrorFromUnarchiverException(NSException *exception)
       // Store object in map so that decoding of it can be self referential.
       GSIArraySetItemAtIndex(_objMap, (GSIArrayItem)o, index);
 
-      r = [o initWithCoder: self];
+      NS_DURING
+	r = [o initWithCoder: self];
+      NS_HANDLER
+	/* The initialiser should have release its receiver when it raised
+	 * the exception, but we need to remove it from the array too.
+	 */
+	GSIArraySetItemAtIndex(_objMap, (GSIArrayItem)nil, index);
+	[localException raise];
+      NS_ENDHANDLER
+
       if (o != r)
 	{
 	  /* The -initWithCoder: method released o when it provided a
