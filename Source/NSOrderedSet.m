@@ -87,7 +87,7 @@ static SEL	remSel;
 
       NSOrderedSet_abstract_class = self;
       NSOrderedSet_concrete_class = [GSOrderedSet class];
-      [NSMutableSet class];
+      [NSMutableOrderedSet class];
     }
 }
 
@@ -211,7 +211,9 @@ static SEL	remSel;
 
 - (id) mutableCopyWithZone: (NSZone*)zone
 {
-   NSMutableOrderedSet	*copy = [NSMutableOrderedSet_concrete_class allocWithZone: zone];
+   NSMutableOrderedSet	*copy;
+
+   copy = [NSMutableOrderedSet_concrete_class allocWithZone: zone];
    return [copy initWithOrderedSet: self copyItems: NO];
 }
 
