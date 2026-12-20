@@ -30,6 +30,7 @@
 #import "Foundation/NSLocale.h"
 #import "Foundation/NSLock.h"
 #import "Foundation/NSNotification.h"
+#import "Foundation/NSSet.h"
 #import "Foundation/NSString.h"
 #import "Foundation/NSTimeZone.h"
 #import "Foundation/NSUserDefaults.h"
@@ -150,6 +151,7 @@ typedef struct {
 
 static NSCalendar *autoupdatingCalendar = nil;
 static NSRecursiveLock *classLock = nil;
+static NSSet *knownIdentifiers = nil;
 
 #define TZ_NAME_LENGTH 1024
 #define SECOND_TO_MILLI 1000.0
@@ -316,6 +318,21 @@ static NSRecursiveLock *classLock = nil;
 {
   if (self == [NSCalendar class])
     {
+#if GS_USE_ICU == 1
+      UErrorCode	err = U_ZERO_ERROR;
+      UEnumeration	*types;
+      NSMutableSet	*known = [NSMutableSet set];
+      const char	*type;
+
+      types = ucal_getKeywordValuesForLocale("calendar", "", 0, &err);
+      while (U_SUCCESS(err)
+        && (type = uenum_next(types, NULL, &err)) != NULL)
+        {
+          [known addObject: [NSString stringWithUTF8String: type]];
+        }
+      uenum_close(types);
+      knownIdentifiers = [known copy];
+#endif
       classLock = [NSRecursiveLock new];
     }
 }
@@ -363,6 +380,12 @@ static NSRecursiveLock *classLock = nil;
 - (id) initWithCalendarIdentifier: (NSString*)identifier
 {
   NSAssert(0 == _NSCalendarInternal, NSInvalidArgumentException);
+  if (identifier != nil && knownIdentifiers != nil
+    && [knownIdentifiers containsObject: identifier] == NO)
+    {
+      DESTROY(self);
+      return nil;
+    }
   _NSCalendarInternal = NSZoneCalloc([self zone], sizeof(Calendar), 1);
 
   my->firstWeekday = NSNotFound;
@@ -1078,6 +1101,10 @@ do \
 - (BOOL) isEqual: (id) obj
 {
 #if GS_USE_ICU == 1
+  if ([obj isKindOfClass: [NSCalendar class]] == NO)
+    {
+      return NO;
+    }
   return (BOOL)ucal_equivalentTo(my->cal, [obj _UCalendar]);
 #else
   if ([obj isKindOfClass: [self class]])
@@ -1098,7 +1125,6 @@ do \
   return NO;
 #endif
 }
-
 
 - (void) getEra: (NSInteger*)eraValuePointer
            year: (NSInteger*)yearValuePointer
@@ -1207,16 +1233,17 @@ yearForWeekOfYear: (NSInteger*)yearValuePointer
 {
   NSCalendar *result;
 
-  if (NSShouldRetainWithZone(self, zone))
+  result = [[[self class] allocWithZone: zone]
+    initWithCalendarIdentifier: my->identifier];
+  [result _setLocaleIdentifier: my->localeID];
+  [result setTimeZone: my->tz];
+  if (my->firstWeekday != NSNotFound)
     {
-      return RETAIN(self);
+      [result setFirstWeekday: my->firstWeekday];
     }
-  else
+  if (my->minimumDaysInFirstWeek != NSNotFound)
     {
-      result = [[[self class] allocWithZone: zone]
-        initWithCalendarIdentifier: my->identifier];
-      [result _setLocaleIdentifier: my->localeID];
-      [result setTimeZone: my->tz];
+      [result setMinimumDaysInFirstWeek: my->minimumDaysInFirstWeek];
     }
 
   return result;
@@ -1470,7 +1497,7 @@ typedef struct {
 
 - (void) setCalendar: (NSCalendar*) cal
 {
-  ASSIGN(my->cal, cal);
+  ASSIGNCOPY(my->cal, cal);
 }
 
 - (void) setTimeZone: (NSTimeZone*) tz
