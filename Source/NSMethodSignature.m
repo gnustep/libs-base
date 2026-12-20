@@ -743,16 +743,23 @@ signatureSlotFor(const char *types)
 #endif
 	  GSIMapAddPair(&cacheTable, (GSIMapKey)buf, (GSIMapVal)(id)sig);
 
-	  /* buf and sig both outlive the process, so the table in front of
-	   * the map may hold them.
+	  /* If the fast lookup slot is not already occupied by another
+	   * signature which hashes to the same value, we populate it so
+	   * the next time this one is looked up it can be retrieved more
+	   * efficiently.
 	   */
-	  slot = (struct signature_slot*)
-	    malloc(sizeof(struct signature_slot));
-	  if (slot != NULL)
+	  slot = __atomic_load_n(&signatureSlots[index], __ATOMIC_ACQUIRE);
+	  if (NULL == slot)
 	    {
-	      slot->types = buf;
-	      slot->signature = sig;
-	      __atomic_store_n(&signatureSlots[index], slot, __ATOMIC_RELEASE);
+	      slot = (struct signature_slot*)
+		malloc(sizeof(struct signature_slot));
+	      if (slot != NULL)
+		{
+		  slot->types = buf;
+		  slot->signature = sig;
+		  __atomic_store_n(&signatureSlots[index],
+		    slot, __ATOMIC_RELEASE);
+		}
 	    }
 	}
       else
