@@ -194,7 +194,6 @@ static Class	dateClass;
 static Class	distantObjectClass;
 static Class	sendCoderClass;
 static Class	recvCoderClass;
-static Class	runLoopClass;
 
 static NSString*
 stringFromMsgType(int type)
@@ -642,7 +641,6 @@ static NSLock	*cached_proxies_gate = nil;
       distantObjectClass = [NSDistantObject class];
       sendCoderClass = [NSPortCoder class];
       recvCoderClass = [NSPortCoder class];
-      runLoopClass = [NSRunLoop class];
 
       dummyObject = [NSObject new];
       [[NSObject leakAt: &dummyObject] release];

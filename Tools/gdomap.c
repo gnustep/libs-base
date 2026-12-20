@@ -181,10 +181,6 @@ static struct in_addr	loopback;
 
 static unsigned short	my_port;	/* Set in init_iface()		*/
 
-static struct in_addr	class_a_mask;
-static struct in_addr	class_b_mask;
-static uint32_t	class_a_net;
-static uint32_t	class_b_net;
 static uint32_t	class_c_net;
 struct in_addr	class_c_mask;
 
@@ -4759,17 +4755,9 @@ main(int argc, char** argv)
    */
   loopback.s_addr = inet_addr("127.0.0.1");
 #if	defined(__MINGW__)
-  class_a_net = IN_CLASSA_NET;
-  class_a_mask.s_addr = class_a_net;
-  class_b_net = IN_CLASSB_NET;
-  class_b_mask.s_addr = class_b_net;
   class_c_net = IN_CLASSC_NET;
   class_c_mask.s_addr = class_c_net;
 #else
-  class_a_net = inet_network("255.0.0.0");
-  class_a_mask = inet_makeaddr(class_a_net, 0);
-  class_b_net = inet_network("255.255.0.0");
-  class_b_mask = inet_makeaddr(class_b_net, 0);
   class_c_net = inet_network("255.255.255.0");
   class_c_mask = inet_makeaddr(class_c_net, 0);
 #endif

@@ -74,7 +74,6 @@ static SEL	nxtSel;
 static SEL	objSel;
 static SEL	remSel;
 static SEL	setSel;
-static SEL	appSel;
 
 /**
  *  <p>This class and its subclasses store key-value pairs, where the key and
@@ -110,7 +109,6 @@ static SEL	appSel;
       objSel = @selector(objectForKey:);
       remSel = @selector(removeObjectForKey:);
       setSel = @selector(setObject:forKey:);
-      appSel = @selector(appendString:);
       NSArray_class = [NSArray class];
       NSDictionaryClass = self;
       GSDictionaryClass = [GSDictionary class];

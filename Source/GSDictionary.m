@@ -76,7 +76,6 @@
 
 @implementation GSDictionary
 
-static SEL	eqSel;
 static SEL	nxtSel;
 static SEL	objSel;
 
@@ -100,7 +99,6 @@ static SEL	objSel;
 {
   if (self == [GSDictionary class])
     {
-      eqSel = @selector(isEqual:);
       nxtSel = @selector(nextObject);
       objSel = @selector(objectForKey:);
     }
