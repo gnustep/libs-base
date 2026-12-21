@@ -1,3 +1,21 @@
+2026-12-21 Frederik Seiffert <frederik@algoriddim.com>
+
+	* Headers/Foundation/NSFileCoordinator.h:
+	* Source/NSFileCoordinator.m:
+	* Tests/base/NSFileCoordinator/presenters.m:
+	Fix +addFilePresenter: and +removeFilePresenter: raising for any
+	presenter, as they asked it for -purposeIdentifier, which is an
+	NSFileCoordinator method. Keep every presenter of a URL instead of
+	only the last one added, match URLs by standardized path, and guard
+	the presenter list with a lock. Pass a completion handler to
+	-savePresentedItemChangesWithCompletionHandler:, ask presenters to
+	save only for reads without NSFileCoordinatorReadingWithoutChanges
+	and for writes with NSFileCoordinatorWritingForMerging, as Apple
+	does, rather than for any read or write without options, check that
+	presenters implement the optional methods before calling them, and
+	no longer cancel the operation queues of all presenters in -cancel.
+	Declare +addFilePresenter: and +removeFilePresenter:.
+
 2026-12-14 Richard Frith-Macdonald <rfm@gnu.org>
 
 	* Source/NSKVOSwizzling.m: Use libffi closures (via cifframe_closure)

@@ -22,6 +22,8 @@
    Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 */
 
+#import "common.h"
+#import "GSPThread.h"
 #import <Foundation/NSFileCoordinator.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSArray.h>
@@ -31,9 +33,75 @@
 #import <Foundation/NSString.h>
 
 static NSMutableArray *__presenters = nil;
-static NSMutableDictionary *__presenterMap = nil;
+static gs_mutex_t __presentersLock = GS_MUTEX_INIT_STATIC;
 static unsigned int __pid = 0;
-static NSMutableDictionary *__presenterIdDict = nil;
+
+static NSString *
+presentedPathForURL(NSURL *url)
+{
+  if ([url isFileURL])
+    {
+      return [[url path] stringByStandardizingPath];
+    }
+  return [url absoluteString];
+}
+
+/* Presenters are messaged outside the lock, as they may add or remove
+ * presenters themselves.
+ */
+static NSArray *
+presentersForURL(NSURL *url)
+{
+  NSMutableArray	*result = [NSMutableArray array];
+  NSArray		*presenters;
+  NSString		*path;
+  NSEnumerator		*en;
+  id<NSFilePresenter>	p;
+
+  if (url == nil)
+    {
+      return result;
+    }
+  path = presentedPathForURL(url);
+
+  GS_MUTEX_LOCK(__presentersLock);
+  presenters = AUTORELEASE([__presenters copy]);
+  GS_MUTEX_UNLOCK(__presentersLock);
+
+  en = [presenters objectEnumerator];
+  while ((p = [en nextObject]) != nil)
+    {
+      NSURL	*presentedURL = [p presentedItemURL];
+
+      if (presentedURL != nil
+	&& [presentedPathForURL(presentedURL) isEqualToString: path])
+	{
+	  [result addObject: p];
+	}
+    }
+  return result;
+}
+
+static void
+savePresentedItemChangesForURL(NSURL *url)
+{
+  NSEnumerator		*en = [presentersForURL(url) objectEnumerator];
+  id<NSFilePresenter>	p;
+
+  while ((p = [en nextObject]) != nil)
+    {
+      if ([p respondsToSelector:
+	@selector(savePresentedItemChangesWithCompletionHandler:)])
+	{
+#if __has_feature(blocks)
+	  [p savePresentedItemChangesWithCompletionHandler:
+	    ^(NSError *error) {}];
+#else
+	  [p savePresentedItemChangesWithCompletionHandler: NULL];
+#endif
+	}
+    }
+}
 
 @implementation NSFileAccessIntent
 - (instancetype) init
@@ -83,28 +151,42 @@ static NSMutableDictionary *__presenterIdDict = nil;
   if (self == [NSFileCoordinator class])
     {
       __presenters = [[NSMutableArray alloc] init];
-      __presenterMap = [[NSMutableDictionary alloc] init];
-      __presenterIdDict = [[NSMutableDictionary alloc] init];
     }
 }
 
 + (NSArray *) filePresenters
 {
-  return __presenters;
+  NSArray	*presenters;
+
+  GS_MUTEX_LOCK(__presentersLock);
+  presenters = AUTORELEASE([__presenters copy]);
+  GS_MUTEX_UNLOCK(__presentersLock);
+  return presenters;
 }
 
 + (void) addFilePresenter: (id)presenter
 {
-  [__presenters addObject: presenter];
-  [__presenterMap setObject: presenter forKey: [presenter presentedItemURL]];
-  [__presenterIdDict setObject: presenter forKey: [presenter purposeIdentifier]];
+  if (presenter == nil)
+    {
+      return;
+    }
+  GS_MUTEX_LOCK(__presentersLock);
+  if ([__presenters indexOfObjectIdenticalTo: presenter] == NSNotFound)
+    {
+      [__presenters addObject: presenter];
+    }
+  GS_MUTEX_UNLOCK(__presentersLock);
 }
 
 + (void) removeFilePresenter: (id)presenter
 {
-  [__presenters removeObject: presenter];
-  [__presenterMap removeObjectForKey: [presenter presentedItemURL]];
-  [__presenterIdDict removeObjectForKey: [presenter purposeIdentifier]];
+  if (presenter == nil)
+    {
+      return;
+    }
+  GS_MUTEX_LOCK(__presentersLock);
+  [__presenters removeObjectIdenticalTo: presenter];
+  GS_MUTEX_UNLOCK(__presentersLock);
 }
 
 - (instancetype) init
@@ -134,14 +216,6 @@ static NSMutableDictionary *__presenterIdDict = nil;
 
 - (void)cancel
 {
-  NSEnumerator *en = [__presenters objectEnumerator];
-  id obj = nil;
-  while ((obj = [en nextObject]) != nil)
-    {
-      id<NSFilePresenter> o = (id<NSFilePresenter>)obj;
-      NSOperationQueue *q = [o presentedItemOperationQueue];
-      [q cancelAllOperations];
-    }
   _isCancelled = YES;
 }
 
@@ -171,26 +245,14 @@ static NSMutableDictionary *__presenterIdDict = nil;
   error: (NSError **)outError
   byAccessor: (GSNoEscapeReadWriteHandler)readerWriter
 {
-  if (readingOptions == 0L)
+  if ((readingOptions & NSFileCoordinatorReadingWithoutChanges) == 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: readingURL];
-
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(readingURL);
     }
   
-  if (writingOptions == 0L)
+  if ((writingOptions & NSFileCoordinatorWritingForMerging) != 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: writingURL];
-
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(writingURL);
     }
   CALL_BLOCK(readerWriter, readingURL, writingURL);
 }
@@ -200,14 +262,9 @@ static NSMutableDictionary *__presenterIdDict = nil;
                               error: (NSError **)outError
                          byAccessor: (GSNoEscapeNewURLHandler)reader
 {
-  if (options == 0L)
+  if ((options & NSFileCoordinatorReadingWithoutChanges) == 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: url];
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(url);
     }
   CALL_BLOCK(reader, url);
 }
@@ -217,14 +274,9 @@ static NSMutableDictionary *__presenterIdDict = nil;
                               error: (NSError **)outError
                          byAccessor: (GSNoEscapeNewURLHandler)writer
 {
-  if (options == 0L)
+  if ((options & NSFileCoordinatorWritingForMerging) != 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: url];
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(url);
     }
   CALL_BLOCK(writer, url);
 }
@@ -236,50 +288,60 @@ static NSMutableDictionary *__presenterIdDict = nil;
                               error: (NSError **)outError
                          byAccessor: (GSDualWriteURLCallbackHandler)writer
 {
-  if (options1 == 0L)
+  if ((options1 & NSFileCoordinatorWritingForMerging) != 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: url1];
-
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(url1);
     }
 
-  if (options2 == 0L)
+  if ((options2 & NSFileCoordinatorWritingForMerging) != 0)
     {
-      id<NSFilePresenter> p = [__presenterMap objectForKey: url2];
-
-      if ([p respondsToSelector:
-        @selector(savePresentedItemChangesWithCompletionHandler:)])
-        {
-          [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-        }
+      savePresentedItemChangesForURL(url2);
     }
   CALL_BLOCK(writer, url1, url2);  
 }
 
 - (void) itemAtURL: (NSURL *)oldURL didMoveToURL: (NSURL *)newURL
 {
-  id<NSFilePresenter> presenter = [__presenterMap objectForKey: oldURL];
+  NSEnumerator		*en = [presentersForURL(oldURL) objectEnumerator];
+  id<NSFilePresenter>	p;
 
-  [presenter presentedItemDidMoveToURL: newURL];
+  while ((p = [en nextObject]) != nil)
+    {
+      if ([p respondsToSelector: @selector(presentedItemDidMoveToURL:)])
+	{
+	  [p presentedItemDidMoveToURL: newURL];
+	}
+    }
 }
 
 - (void) itemAtURL: (NSURL *)oldURL willMoveToURL: (NSURL *)newURL 
 {
-  id<NSFilePresenter> presenter = [__presenterMap objectForKey: oldURL];
+  NSEnumerator		*en = [presentersForURL(oldURL) objectEnumerator];
+  id<NSFilePresenter>	p;
 
-  [presenter presentedItemDidChange]; // there is no "Will" method for this, so I am a bit perplexed.
+  while ((p = [en nextObject]) != nil)
+    {
+      if ([p respondsToSelector: @selector(presentedItemDidChange)])
+	{
+	  [p presentedItemDidChange]; // there is no "Will" method for this, so I am a bit perplexed.
+	}
+    }
 }
 
 - (void) itemAtURL: (NSURL *)url
   didChangeUbiquityAttributes: (NSSet *)attributes
 {
-  id<NSFilePresenter> presenter = [__presenterMap objectForKey: url];
+  NSEnumerator		*en = [presentersForURL(url) objectEnumerator];
+  id<NSFilePresenter>	p;
 
-  [presenter presentedItemDidChangeUbiquityAttributes: attributes];
+  while ((p = [en nextObject]) != nil)
+    {
+      if ([p respondsToSelector:
+	@selector(presentedItemDidChangeUbiquityAttributes:)])
+	{
+	  [p presentedItemDidChangeUbiquityAttributes: attributes];
+	}
+    }
 }
 
 - (void) prepareForReadingItemsAtURLs: (NSArray *)readingURLs
@@ -289,20 +351,14 @@ static NSMutableDictionary *__presenterIdDict = nil;
   error: (NSError **)outError
   byAccessor: (GSBatchAccessorCompositeBlock)batchAccessor
 {
-  if (readingOptions == 0L)
+  if ((readingOptions & NSFileCoordinatorReadingWithoutChanges) == 0)
     {
       NSEnumerator      *en = [readingURLs objectEnumerator];
       NSURL             *aurl = nil;
 
       while ((aurl = [en nextObject]) != nil)
-        { 
-          id<NSFilePresenter> p = [__presenterMap objectForKey: aurl];
-
-          if ([p respondsToSelector:
-            @selector(savePresentedItemChangesWithCompletionHandler:)])
-            {
-              [p savePresentedItemChangesWithCompletionHandler: NULL]; 
-            }
+        {
+          savePresentedItemChangesForURL(aurl);
         }
     }
    // CALL_BLOCK(batchAccessor, batchAccessor.argTys[0]); // NOT SURE HOW TO CALL COMPOSITE BLOCK
