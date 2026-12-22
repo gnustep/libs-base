@@ -164,7 +164,7 @@ savePresentedItemChangesForURL(NSURL *url)
   return presenters;
 }
 
-+ (void) addFilePresenter: (id)presenter
++ (void) addFilePresenter: (id<NSFilePresenter>)presenter
 {
   if (presenter == nil)
     {
@@ -178,15 +178,27 @@ savePresentedItemChangesForURL(NSURL *url)
   GS_MUTEX_UNLOCK(__presentersLock);
 }
 
-+ (void) removeFilePresenter: (id)presenter
++ (void) removeFilePresenter: (id<NSFilePresenter>)presenter
 {
+  id		removed = nil;
+  NSUInteger	index;
+
   if (presenter == nil)
     {
       return;
     }
   GS_MUTEX_LOCK(__presentersLock);
-  [__presenters removeObjectIdenticalTo: presenter];
+  index = [__presenters indexOfObjectIdenticalTo: presenter];
+  if (index != NSNotFound)
+    {
+      /* Released outside the lock, so that the presenter's -dealloc can
+       * call back into NSFileCoordinator.
+       */
+      removed = RETAIN([__presenters objectAtIndex: index]);
+      [__presenters removeObjectAtIndex: index];
+    }
   GS_MUTEX_UNLOCK(__presentersLock);
+  RELEASE(removed);
 }
 
 - (instancetype) init
@@ -354,6 +366,16 @@ savePresentedItemChangesForURL(NSURL *url)
   if ((readingOptions & NSFileCoordinatorReadingWithoutChanges) == 0)
     {
       NSEnumerator      *en = [readingURLs objectEnumerator];
+      NSURL             *aurl = nil;
+
+      while ((aurl = [en nextObject]) != nil)
+        {
+          savePresentedItemChangesForURL(aurl);
+        }
+    }
+  if ((writingOptions & NSFileCoordinatorWritingForMerging) != 0)
+    {
+      NSEnumerator      *en = [writingURLs objectEnumerator];
       NSURL             *aurl = nil;
 
       while ((aurl = [en nextObject]) != nil)

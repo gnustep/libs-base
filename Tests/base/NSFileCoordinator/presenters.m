@@ -65,12 +65,29 @@
 }
 @end
 
+static NSUInteger	presentersAfterDealloc = NSNotFound;
+
+/* Unregisters itself when deallocated, as many presenters do.
+ */
+@interface UnregisteringPresenter : MinimalPresenter
+@end
+
+@implementation UnregisteringPresenter
+- (void) dealloc
+{
+  [NSFileCoordinator removeFilePresenter: self];
+  presentersAfterDealloc = [[NSFileCoordinator filePresenters] count];
+  [super dealloc];
+}
+@end
+
 int main()
 {
   NSAutoreleasePool	*arp = [NSAutoreleasePool new];
   NSURL			*url = [NSURL fileURLWithPath: @"/tmp/coordinated"];
   NSURL			*slashURL = [NSURL fileURLWithPath: @"/tmp/coordinated/"];
   MinimalPresenter	*minimal;
+  MinimalPresenter	*unregistering;
   SavingPresenter	*first;
   SavingPresenter	*second;
 
@@ -85,6 +102,13 @@ int main()
     "a presenter with only the required methods can be removed")
   PASS(![[NSFileCoordinator filePresenters] containsObject: minimal],
     "a removed presenter is no longer listed")
+
+  unregistering = [[UnregisteringPresenter alloc] initWithURL: url];
+  [NSFileCoordinator addFilePresenter: unregistering];
+  RELEASE(unregistering);
+  [NSFileCoordinator removeFilePresenter: unregistering];
+  PASS(presentersAfterDealloc == 0,
+    "a presenter released on removal can use NSFileCoordinator in -dealloc")
 
   first = AUTORELEASE([[SavingPresenter alloc] initWithURL: url]);
   second = AUTORELEASE([[SavingPresenter alloc] initWithURL: slashURL]);
