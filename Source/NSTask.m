@@ -1055,7 +1055,10 @@ pty_slave(const char* name)
 {
   [tasksLock lock];
   IF_NO_ARC([[self retain] autorelease];)
-  NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+  if (NSMapGet(activeTasks, (void*)(intptr_t)_taskId) == (void*)self)
+    {
+      NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+    }
   [tasksLock unlock];
   _terminationStatus = status;
   _terminationReason = reason;
@@ -1577,69 +1580,28 @@ GSPrivateCheckTasks()
 
   if (YES == hadChildSignal)
     {
-      int result;
-      int status;
+      NSArray	*a;
+      unsigned	c;
 
       hadChildSignal = NO;
 
-      do
+      [tasksLock lock];
+      a = NSAllMapTableValues(activeTasks);
+      [tasksLock unlock];
+      c = [a count];
+      while (c-- > 0)
 	{
-	  NSTask	*t = nil;
+	  NSConcreteUnixTask	*t = [a objectAtIndex: c];
 
-	  [tasksLock lock];
-	  errno = 0;
-	  result = waitpid(-1, &status, WNOHANG);
-	  if (result > 0)
+	  if (NO == t->_hasCollected)
 	    {
-	      t = (NSTask*)NSMapGet(activeTasks, (void*)(intptr_t)result);
-	      IF_NO_ARC([[t retain] autorelease];)
-	    }
-#if	defined(WAITDEBUG)
-	  else if (result < 0)
-	    {
-	      NSLog(@"waitpid result %d, error %@", result, [NSError _last]);
-	    }
-#endif
-	  [tasksLock unlock];
-	  if (result > 0)
-	    {
-	      if (t != nil)
+	      [t _collectChild];
+	      if (YES == t->_hasCollected)
 		{
-		  if (WIFEXITED(status))
-		    {
-#if	defined(WAITDEBUG)
-		      NSLog(@"waitpid %d, exit status = %d",
-			result, status);
-#endif
-		      [t _terminatedChild: WEXITSTATUS(status)
-                        reason: NSTaskTerminationReasonExit];
-		      found = YES;
-		    }
-		  else if (WIFSIGNALED(status))
-		    {
-#if	defined(WAITDEBUG)
-		      NSLog(@"waitpid %d, termination status = %d",
-			result, status);
-#endif
-		      [t _terminatedChild: WTERMSIG(status)
-                        reason: NSTaskTerminationReasonUncaughtSignal];
-		      found = YES;
-		    }
-		  else
-		    {
-		      NSLog(@"Warning ... task %d neither exited nor signalled",
-			result);
-		    }
+		  found = YES;
 		}
-#if	defined(WAITDEBUG)
-	      else
-		{
-		  NSLog(@"Received signal for unknown child %d", result);
-		}
-#endif
 	    }
 	}
-      while (result > 0);
     }
   return found;
 }
@@ -2113,11 +2075,21 @@ skip_fork_implementation:
 {
   if (_hasCollected == NO)
     {
-      int result;
-      int status;
+      int result = 0;
+      int status = 0;
 
-      errno = 0;
-      result = waitpid(_taskId, &status, WNOHANG);
+      [tasksLock lock];
+      if (NSMapGet(activeTasks, (void*)(intptr_t)_taskId) == (void*)self)
+	{
+	  errno = 0;
+	  result = waitpid(_taskId, &status, WNOHANG);
+	  if (result > 0 && (WIFEXITED(status) || WIFSIGNALED(status)))
+	    {
+	      IF_NO_ARC([[self retain] autorelease];)
+	      NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+	    }
+	}
+      [tasksLock unlock];
       if (result > 0)
 	{
 	  if (WIFEXITED(status))
