@@ -1628,11 +1628,11 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
   k = 0;
   used = 0;
 
-  while ((k < l->length) || (n1.length))
+  while ((used < l->length) || (n1.length))
     {
       while (NSOrderedAscending == NSDecimalCompare(&n1, r))
         {
-	  if (NSDecimalMaxDigit-1 == k)
+	  if (NSDecimalMaxDigit == k)
 	    break;
 	  if (n1.exponent)
 	    {
@@ -1659,7 +1659,7 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
 		  if (-128 == result->exponent)
 		    {
 		      // use this as an end flag
-		      k = NSDecimalMaxDigit-1;
+		      k = NSDecimalMaxDigit;
 		      break;
 		    }
 		  // Borrow one digit
@@ -1667,13 +1667,17 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
 		  n1.length++;
 		  result->exponent--;
 		}
-	      k++;
+	      if (k == 0 || result->length > 1 || result->cMantissa[0] != 0)
+		{
+		  k++;
+		  result->length++;
+		}
 	      result->cMantissa[k-1] = 0;
-	      result->length++;
 	    }
 	}
 
-      if (NSDecimalMaxDigit-1 == k)
+      if (NSDecimalMaxDigit == k
+	&& NSOrderedAscending == NSDecimalCompare(&n1, r))
         {
 	  error = NSCalculationLossOfPrecision;
 	  break;
