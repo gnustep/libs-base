@@ -197,6 +197,7 @@ _components(UCalendar *cal, NSUInteger unitFlags, NSDate *date,
   if (unitFlags & NSCalendarUnitMonth)
     {
       [comps setMonth: ucal_get(cal, UCAL_MONTH, &err) + 1];
+      [comps setLeapMonth: ucal_get(cal, UCAL_IS_LEAP_MONTH, &err) != 0];
     }
   if (unitFlags & NSCalendarUnitDay)
     {
@@ -1024,6 +1025,10 @@ do \
     {
       ucal_set (cal, UCAL_YEAR_WOY, (int32_t)amount);
     }
+  if ([comps leapMonth])
+    {
+      ucal_set (cal, UCAL_IS_LEAP_MONTH, 1);
+    }
 
   udate = ucal_getMillis(cal, &err);
   ucal_close(cal);
@@ -1646,6 +1651,11 @@ typedef struct {
   return my->yearForWeekOfYear;
 }
 
+- (BOOL) isLeapMonth
+{
+  return my->leapMonth;
+}
+
 - (BOOL) leapMonth
 {
   return my->leapMonth;
@@ -1770,7 +1780,41 @@ typedef struct {
 
 - (BOOL) isValidDateInCalendar: (NSCalendar*) calendar
 {
-  return [calendar dateFromComponents: self] != nil;
+  NSCalendarUnit	units = NSCalendarUnitEra | NSCalendarUnitYear
+    | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour
+    | NSCalendarUnitMinute | NSCalendarUnitSecond | NSCalendarUnitWeekday
+    | NSCalendarUnitWeekdayOrdinal | NSCalendarUnitQuarter
+    | NSCalendarUnitWeekOfMonth | NSCalendarUnitWeekOfYear
+    | NSCalendarUnitYearForWeekOfYear;
+  NSDateComponents	*found;
+  NSDate		*date;
+  NSCalendarUnit	u;
+
+  if (my->nanosecond != NSDateComponentUndefined
+    && (my->nanosecond < 0 || my->nanosecond >= 1000000000))
+    {
+      return NO;
+    }
+  date = [calendar dateFromComponents: self];
+  if (date == nil)
+    {
+      return NO;
+    }
+  if (my->tz != nil)
+    {
+      calendar = AUTORELEASE([calendar copy]);
+      [calendar setTimeZone: my->tz];
+    }
+  found = [calendar components: units fromDate: date];
+  for (u = 1; u <= units; u <<= 1)
+    {
+      if ((units & u) && [self valueForComponent: u] != NSDateComponentUndefined
+        && [self valueForComponent: u] != [found valueForComponent: u])
+        {
+          return NO;
+        }
+    }
+  return my->leapMonth == [found leapMonth];
 }
 
 - (NSInteger) valueForComponent: (NSCalendarUnit) unit
@@ -1792,7 +1836,7 @@ typedef struct {
       case NSWeekCalendarUnit: return my->week;
       case NSCalendarUnitYearForWeekOfYear: return my->yearForWeekOfYear;
       case NSCalendarUnitNanosecond: return my->nanosecond;
-      default: return 0;
+      default: return NSDateComponentUndefined;
     }
 }
 
@@ -1849,6 +1893,39 @@ typedef struct {
       default:
         break;
     }
+}
+
+- (NSUInteger) hash
+{
+  return (NSUInteger)(my->year * 372 + my->month * 31 + my->day)
+    ^ (NSUInteger)((my->hour * 60 + my->minute) * 60 + my->second)
+    ^ (NSUInteger)my->nanosecond ^ (NSUInteger)my->weekday;
+}
+
+- (BOOL) isEqual: (id)other
+{
+  DateComp	*o;
+
+  if (other == self)
+    {
+      return YES;
+    }
+  if ([other isKindOfClass: [NSDateComponents class]] == NO)
+    {
+      return NO;
+    }
+  o = (DateComp*)((NSDateComponents*)other)->_NSDateComponentsInternal;
+  return my->era == o->era && my->year == o->year && my->month == o->month
+    && my->day == o->day && my->hour == o->hour && my->minute == o->minute
+    && my->second == o->second && my->nanosecond == o->nanosecond
+    && my->week == o->week && my->weekday == o->weekday
+    && my->weekdayOrdinal == o->weekdayOrdinal && my->quarter == o->quarter
+    && my->weekOfMonth == o->weekOfMonth
+    && my->yearForWeekOfYear == o->yearForWeekOfYear
+    && my->leapMonth == o->leapMonth
+    && (my->cal == o->cal
+      || (my->cal != nil && o->cal != nil && [my->cal isEqual: o->cal]))
+    && (my->tz == o->tz || [my->tz isEqual: o->tz]);
 }
 
 - (id) copyWithZone: (NSZone*)zone
