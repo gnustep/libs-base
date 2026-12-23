@@ -402,7 +402,7 @@ static NSDecimalNumber *one;
 		DESTROY(self);
 		return (v < 0.0) ? RETAIN(minNumber) : RETAIN(maxNumber);
 	      }
-	    s = [[NSString alloc] initWithFormat: @"%g"
+	    s = [[NSString alloc] initWithFormat: @"%.16g"
 				  locale: GSPrivateDefaultLocale(), v];
 	    self = [self initWithString: s];
 	    RELEASE(s);
