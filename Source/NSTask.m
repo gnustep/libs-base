@@ -1584,30 +1584,25 @@ GSPrivateCheckTasks()
 
       do
 	{
-	  NSTask	*t;
+	  NSTask	*t = nil;
 
+	  [tasksLock lock];
 	  errno = 0;
 	  result = waitpid(-1, &status, WNOHANG);
-	  if (result < 0)
+	  if (result > 0)
 	    {
-#if	defined(WAITDEBUG)
-	      [tasksLock lock];
 	      t = (NSTask*)NSMapGet(activeTasks, (void*)(intptr_t)result);
 	      IF_NO_ARC([[t retain] autorelease];)
-	      [tasksLock unlock];
-	      if (t != nil)
-		{
-	          NSLog(@"waitpid result %d, error %@",
-		    result, [NSError _last]);
-		}
-#endif
 	    }
-	  else if (result > 0)
+#if	defined(WAITDEBUG)
+	  else if (result < 0)
 	    {
-	      [tasksLock lock];
-	      t = (NSTask*)NSMapGet(activeTasks, (void*)(intptr_t)result);
-	      IF_NO_ARC([[t retain] autorelease];)
-	      [tasksLock unlock];
+	      NSLog(@"waitpid result %d, error %@", result, [NSError _last]);
+	    }
+#endif
+	  [tasksLock unlock];
+	  if (result > 0)
+	    {
 	      if (t != nil)
 		{
 		  if (WIFEXITED(status))
@@ -1873,8 +1868,13 @@ GSPrivateCheckTasks()
       }
 
     /* Spawn the process */
+    [tasksLock lock];
     spawn_result = posix_spawn(&pid, executable, &file_actions, &attr,
                                (char* const*)args, (char* const*)envl);
+    if (spawn_result != 0)
+      {
+        [tasksLock unlock];
+      }
 
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29))
     /* If POSIX_SPAWN_SETSID failed (e.g., in containers), fall back to fork()
@@ -2054,7 +2054,6 @@ use_fork_implementation:
     }
   else
     {
-      [tasksLock unlock];
 #if defined(USE_POSIX_SPAWN)
 skip_fork_implementation:
 #endif
@@ -2062,7 +2061,6 @@ skip_fork_implementation:
       _hasLaunched = YES;
       ASSIGN(_launchPath, lpath);	// Actual path used.
 
-      [tasksLock lock];
       NSMapInsert(activeTasks, (void*)(intptr_t)_taskId, (void*)self);
       [tasksLock unlock];
 
