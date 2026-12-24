@@ -1434,6 +1434,20 @@ do \
   return [self dateFromComponents: comps];
 }
 
+- (NSDate*) startOfDayForDate: (NSDate*)date
+{
+  NSDate	*start = nil;
+
+  if ([self rangeOfUnit: NSCalendarUnitDay
+              startDate: &start
+               interval: NULL
+                forDate: date])
+    {
+      return start;
+    }
+  return nil;
+}
+
 - (NSDateComponents*) componentsInTimeZone: (NSTimeZone*)tz
                                   fromDate: (NSDate*)date
 {
@@ -1448,6 +1462,125 @@ do \
     | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitNanosecond
     | NSCalendarUnitCalendar | NSCalendarUnitTimeZone
                 fromDate: date];
+}
+
+- (NSComparisonResult) compareDate: (NSDate*)date1
+                            toDate: (NSDate*)date2
+                 toUnitGranularity: (NSCalendarUnit)unit
+{
+  NSComparisonResult	order = [date1 compare: date2];
+  NSDate		*start1 = nil;
+  NSDate		*start2 = nil;
+  NSDateComponents	*c1;
+  NSDateComponents	*c2;
+  NSCalendarUnit	units;
+  NSCalendarUnit	u;
+
+  switch (unit)
+    {
+      case NSCalendarUnitNanosecond:
+        return order;
+      case NSCalendarUnitSecond:
+      case NSCalendarUnitMinute:
+      case NSCalendarUnitHour:
+        if ([self rangeOfUnit: unit startDate: &start1 interval: NULL
+                      forDate: date1]
+          && [self rangeOfUnit: unit startDate: &start2 interval: NULL
+                       forDate: date2]
+          && [start1 isEqualToDate: start2])
+          {
+            return NSOrderedSame;
+          }
+        return order;
+      case NSCalendarUnitEra:
+        units = NSCalendarUnitEra;
+        break;
+      case NSCalendarUnitYear:
+        units = NSCalendarUnitEra | NSCalendarUnitYear;
+        break;
+      case NSCalendarUnitYearForWeekOfYear:
+        units = NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear;
+        break;
+      case NSCalendarUnitQuarter:
+        units = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitQuarter;
+        break;
+      case NSCalendarUnitMonth:
+        units = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth;
+        break;
+      case NSCalendarUnitWeekOfYear:
+        units = NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear
+          | NSCalendarUnitWeekOfYear;
+        break;
+      case NSCalendarUnitWeekOfMonth:
+      case NSCalendarUnitWeekdayOrdinal:
+        units = NSCalendarUnitEra | NSCalendarUnitYear
+          | NSCalendarUnitMonth | unit;
+        break;
+      case NSCalendarUnitDay:
+      case NSCalendarUnitWeekday:
+        units = NSCalendarUnitEra | NSCalendarUnitYear
+          | NSCalendarUnitMonth | NSCalendarUnitDay;
+        break;
+      default:
+        [NSException raise: NSInvalidArgumentException
+                    format: @"%@ unit %lu is not supported",
+          NSStringFromSelector(_cmd), (unsigned long)unit];
+        return NSOrderedSame;
+    }
+  c1 = [self components: units fromDate: date1];
+  c2 = [self components: units fromDate: date2];
+  for (u = 1; u <= units; u <<= 1)
+    {
+      if ((units & u) && [c1 valueForComponent: u] != [c2 valueForComponent: u])
+        {
+          return order;
+        }
+    }
+  if ([c1 leapMonth] != [c2 leapMonth])
+    {
+      return order;
+    }
+  return NSOrderedSame;
+}
+
+- (BOOL) isDate: (NSDate*)date1
+    equalToDate: (NSDate*)date2
+toUnitGranularity: (NSCalendarUnit)unit
+{
+  return [self compareDate: date1 toDate: date2 toUnitGranularity: unit]
+    == NSOrderedSame;
+}
+
+- (BOOL) isDate: (NSDate*)date1 inSameDayAsDate: (NSDate*)date2
+{
+  return [self compareDate: date1
+                    toDate: date2
+         toUnitGranularity: NSCalendarUnitDay] == NSOrderedSame;
+}
+
+- (BOOL) isDateInToday: (NSDate*)date
+{
+  return [self isDate: date inSameDayAsDate: [NSDate date]];
+}
+
+- (BOOL) isDateInYesterday: (NSDate*)date
+{
+  NSDate	*day = [self dateByAddingUnit: NSCalendarUnitDay
+					value: -1
+				       toDate: [NSDate date]
+				      options: 0];
+
+  return [self isDate: date inSameDayAsDate: day];
+}
+
+- (BOOL) isDateInTomorrow: (NSDate*)date
+{
+  NSDate	*day = [self dateByAddingUnit: NSCalendarUnitDay
+					value: 1
+				       toDate: [NSDate date]
+				      options: 0];
+
+  return [self isDate: date inSameDayAsDate: day];
 }
 
 - (NSDateComponents*) components: (NSCalendarUnit)unitFlags
