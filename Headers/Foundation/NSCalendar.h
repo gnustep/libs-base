@@ -360,6 +360,11 @@ GS_EXPORT_CLASS
 /**
  * Returns the minimum range of unit.
  */
+- (NSRange) minimumRangeOfUnit: (NSCalendarUnit)unit;
+
+/**
+ * Obsolete spelling of -minimumRangeOfUnit:.
+ */
 - (NSRange) minimumRangeofUnit: (NSCalendarUnit)unit;
 
 /**
@@ -424,6 +429,51 @@ yearForWeekOfYear: (NSInteger *)yearValuePointer
  */
 - (NSInteger) component: (NSCalendarUnit)unit 
                fromDate: (NSDate *)date;
+
+/** Returns the date made of the given components, as
+ * -dateFromComponents: would.
+ */
+- (NSDate *) dateWithEra: (NSInteger)eraValue
+                    year: (NSInteger)yearValue
+                   month: (NSInteger)monthValue
+                     day: (NSInteger)dayValue
+                    hour: (NSInteger)hourValue
+                  minute: (NSInteger)minuteValue
+                  second: (NSInteger)secondValue
+              nanosecond: (NSInteger)nanosecondValue;
+
+/** Returns the date made of the given week-based components, as
+ * -dateFromComponents: would.
+ */
+- (NSDate *) dateWithEra: (NSInteger)eraValue
+       yearForWeekOfYear: (NSInteger)yearValue
+              weekOfYear: (NSInteger)weekValue
+                 weekday: (NSInteger)weekdayValue
+                    hour: (NSInteger)hourValue
+                  minute: (NSInteger)minuteValue
+                  second: (NSInteger)secondValue
+              nanosecond: (NSInteger)nanosecondValue;
+
+/** Returns all the components of date, as if the receiver were in the
+ * time zone tz, with the calendar and time zone set.
+ */
+- (NSDateComponents *) componentsInTimeZone: (NSTimeZone *)tz
+                                   fromDate: (NSDate *)date;
+
+/** Returns the difference between the dates the two sets of components
+ * describe, in the given units.
+ */
+- (NSDateComponents *) components: (NSCalendarUnit)unitFlags
+               fromDateComponents: (NSDateComponents *)startingDateComp
+                 toDateComponents: (NSDateComponents *)resultDateComp
+                          options: (NSCalendarOptions)options;
+
+/** Returns date with value added to the given unit.
+ */
+- (NSDate *) dateByAddingUnit: (NSCalendarUnit)unit
+                        value: (NSInteger)value
+                       toDate: (NSDate *)date
+                      options: (NSCalendarOptions)options;
 #endif
 
 @end
