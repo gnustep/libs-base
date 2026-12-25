@@ -434,6 +434,8 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
 @interface NSNumberFormatter (PrivateMethods)
 - (void) _resetUNumberFormat;
 - (void) _applyFormatAttributes: (NSString*)aFormat;
+- (void) _applyFormatAffixes: (NSString*)aFormat
+		     negative: (BOOL)isNegative;
 @end
 
 @implementation NSNumberFormatter
@@ -1102,16 +1104,20 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	}
     }
 
-  /* Apply the format's digit positions and grouping to the ICU
-   * formatter so that the 10_4 behavior honours the format.  The
-   * format used to be stored but never applied to ICU, which
-   * truncated all fractional digits (UNUM_MAX_FRACTION_DIGITS
-   * stays 0 from -init).
+  /* Apply the format's digit positions, grouping and literal
+   * affixes to the ICU formatter so that the 10_4 behavior honours
+   * the format.  The format used to be stored but never applied to
+   * ICU, which truncated all fractional digits (UNUM_MAX_FRACTION_DIGITS
+   * stays 0 from -init).  The digit positions and grouping come from
+   * the positive section; the literal prefix and suffix come from each
+   * section separately, so a negative section such as "-(#,##0.00)"
+   * still prints its parentheses.
    */
   if (MYBEHAVIOR == NSNumberFormatterBehavior10_4
     || MYBEHAVIOR == NSNumberFormatterBehaviorDefault)
     {
       [self _applyFormatAttributes: _positiveFormat];
+      [self _applyFormatAffixes: _negativeFormat negative: YES];
     }
 }
 
@@ -2537,6 +2543,8 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   NSUInteger	reqIntDigits = 0;	/* '0' positions before separator */
   NSUInteger	fracDigits = 0;
   NSUInteger	reqFracDigits = 0;
+  NSUInteger	firstStruct = NSNotFound; /* first digit/separator position */
+  NSUInteger	lastStruct = 0;	/* last digit/separator position + 1 */
   BOOL		seenSeparator = NO;
   BOOL		hasGrouping = NO;
 
@@ -2564,14 +2572,23 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	      if (c == '0')
 		reqIntDigits++;
 	    }
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
 	}
       else if (c == _decimalSeparator)
 	{
 	  seenSeparator = YES;
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
 	}
       else if (c == _thousandSeparator)
 	{
 	  hasGrouping = YES;
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
 	}
     }
 
@@ -2613,18 +2630,102 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	    = [[internal->_locale localeIdentifier] UTF8String];
 	  int32_t	    gsize = 0;
 
+	  /* unum_open() may report a warning (e.g. U_USING_DEFAULT_WARNING)
+	   * even though the formatter is usable, so only treat a genuine
+	   * failure as an error here.
+	   */
 	  tmp = unum_open (UNUM_DECIMAL, NULL, 0, cLocaleId, NULL, &err);
-	  if (U_SUCCESS(err) && NULL != tmp)
+	  if (NULL != tmp)
 	    {
 	      gsize = unum_getAttribute (tmp, UNUM_GROUPING_SIZE);
 	      unum_close (tmp);
 	    }
-	  if (gsize > 0)
+	  if (gsize <= 0)
 	    {
-	      [internal setAttribute: gsize forKey: UNUM_GROUPING_SIZE];
+	      /* The locale provides no grouping size (this happens for the
+	       * POSIX/C locale, which ICU reports as en_US_POSIX).  The
+	       * format explicitly requests grouping, so fall back to the
+	       * standard grouping size of 3, matching the 10_0 behavior.
+	       */
+	      gsize = 3;
 	    }
+	  [internal setAttribute: gsize forKey: UNUM_GROUPING_SIZE];
 	}
       [internal setBool: YES forKey: UNUM_GROUPING_USED];
+    }
+
+  /* Any characters before the first digit/separator position are a
+   * literal prefix and any characters after the last one are a literal
+   * suffix; apply them so that formats such as "0%" keep their "%" and
+   * "-(#,##0.00)" keeps its parentheses.
+   */
+  if (NSNotFound != firstStruct && firstStruct > 0)
+    {
+      [internal setTextAttribute: [aFormat substringToIndex: firstStruct]
+  		 forKey: UNUM_POSITIVE_PREFIX];
+    }
+  if (lastStruct < length)
+    {
+      [internal setTextAttribute: [aFormat substringFromIndex: lastStruct]
+  		 forKey: UNUM_POSITIVE_SUFFIX];
+    }
+#endif
+}
+
+//--------------------------------------------------------------------
+/* Extract the literal prefix and suffix of a format section and apply
+ * them as the negative affixes, so that a negative section such as
+ * "-(#,##0.00)" prints its parentheses.  The digit positions and
+ * grouping are shared with the positive section (ICU has only one set
+ * of digit attributes), so only the affixes are taken from here.
+ */
+- (void) _applyFormatAffixes: (NSString*)aFormat
+		     negative: (BOOL)isNegative
+{
+#if GS_USE_ICU == 1
+  NSUInteger	i;
+  NSUInteger	length;
+  NSUInteger	firstStruct = NSNotFound;
+  NSUInteger	lastStruct = 0;
+
+  if (nil == aFormat || 0 == [aFormat length])
+    {
+      return;
+    }
+
+  length = [aFormat length];
+  for (i = 0; i < length; i++)
+    {
+      unichar c = [aFormat characterAtIndex: i];
+
+      if (c == '0' || c == '#' || c == _decimalSeparator
+	  || c == _thousandSeparator)
+	{
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
+	}
+    }
+
+  /* Without a digit position this is not a numeric section we can
+   * interpret; leave the affixes alone.
+   */
+  if (NSNotFound == firstStruct)
+    {
+      return;
+    }
+
+  if (firstStruct > 0)
+    {
+      [internal setTextAttribute: [aFormat substringToIndex: firstStruct]
+  		 forKey: isNegative ? UNUM_NEGATIVE_PREFIX
+  			      : UNUM_POSITIVE_PREFIX];
+    }
+  if (lastStruct < length)
+    {
+      [internal setTextAttribute: [aFormat substringFromIndex: lastStruct]
+  		 forKey: isNegative ? UNUM_NEGATIVE_SUFFIX
+  			      : UNUM_POSITIVE_SUFFIX];
     }
 #endif
 }
