@@ -928,22 +928,38 @@ NSDecimalMin(NSDecimal *result)
 static double
 GSDecimalDouble(GSDecimal *number)
 {
+  unsigned short words[8] = {0};
   double d = 0.0;
   int i;
+  int j;
 
   if (!number->validNumber)
     return NAN;
 
-  // Sum up the digits
   for (i = 0; i < number->length; i++)
     {
-      d *= 10;
-      d += number->cMantissa[i];
-    }
+      unsigned carry = number->cMantissa[i];
 
-  // multiply with the exponent
-  // There is also a GNU extension pow10!!
-  d *= pow(10, number->exponent);
+      for (j = 0; j < 8; j++)
+	{
+	  unsigned w = words[j] * 10 + carry;
+
+	  words[j] = w & 0xffff;
+	  carry = w >> 16;
+	}
+    }
+  for (j = 7; j >= 0; j--)
+    {
+      d = d * 65536.0 + words[j];
+    }
+  for (i = number->exponent; i < 0; i++)
+    {
+      d /= 10;
+    }
+  for (i = number->exponent; i > 0; i--)
+    {
+      d *= 10;
+    }
 
   if (number->isNegative)
     d = -d;
