@@ -1342,13 +1342,11 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	    {
 	      int		modeIndex;
 	      uint64_t		mask;
-	      uint64_t		save;
 	      GSRunLoopCtxt	*c;
 
 	      timer = [timerHeap popRetained];
 	      mask = timer->_modeMask;
 	      mask &= contextModeMask;
-	      save = mask;
 	      while (mask)
 		{
 		  modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
@@ -1360,15 +1358,25 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	      IF_NO_ARC([arp emptyPool];)
 	      if (updateTimer(timer, d, now) == YES)
 		{
-		  /* Updated ... replace in heap.
+		  /* Updated ... replace in heap.  Firing the timer may have
+		   * re-entered the run loop (for example a timer that performs
+		   * a synchronous connection runs a nested loop in this same
+		   * mode), and that nested loop may have re-scheduled the timer
+		   * or changed its mode membership.  We therefore re-derive the
+		   * set of modes from the timer's current mode mask rather than
+		   * a snapshot taken before firing, and we use pushIfNotPresent:
+		   * so that a timer which the nested loop already re-inserted is
+		   * not added a second time (a duplicate entry would unbalance
+		   * the heap's retain counts and lead to an over-release).
 		   */
-		  [timerHeap push: timer];
-		  mask = save;
+		  mask = timer->_modeMask;
+		  [timerHeap pushIfNotPresent: timer];
+		  mask &= contextModeMask;
 		  while (mask)
 		    {
 		      modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
 		      c = myvars->contexts[modeIndex];
-		      [c->timerHeap push: timer];
+		      [c->timerHeap pushIfNotPresent: timer];
 		    }
 		}
 	      RELEASE(timer);
