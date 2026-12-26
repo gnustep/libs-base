@@ -25,6 +25,8 @@
 #import "Testing.h"
 #import "ObjectTesting.h"
 #import <Foundation/Foundation.h>
+#import <sys/socket.h>
+#import <unistd.h>
 
 #define GST_PORT @"32329"
 
@@ -100,36 +102,47 @@ int main()
   /* Test 2: IPv6 any-address bind ("::") and loopback connect ("::1")
      This test would crash with a stack buffer overflow before the
      sockaddr_storage fix, since GSPrivateSockaddrSetup writes a 28-byte
-     sockaddr_in6 into a 16-byte struct sockaddr buffer. */
-  [rFH release];
-  rFH = nil;
+     sockaddr_in6 into a 16-byte struct sockaddr buffer.
+     Skip on systems without IPv6 support. */
+  {
+    int v6sock = socket(AF_INET6, SOCK_STREAM, 0);
+    BOOL hasIPv6 = (v6sock >= 0);
+    if (v6sock >= 0)
+      close(v6sock);
 
-  sFH = [NSFileHandle fileHandleAsServerAtAddress: @"::"
- 		       service: @"32330"
- 		       protocol: @"tcp"];
-  PASS([sFH isKindOfClass:[NSFileHandle class]],
-       "NSFileHandle binds IPv6 any-address (::)");
+    if (hasIPv6)
+      {
+        [rFH release];
+        rFH = nil;
 
-  [sFH acceptConnectionInBackgroundAndNotify];
+        sFH = [NSFileHandle fileHandleAsServerAtAddress: @"::"
+         		       service: @"32330"
+         		       protocol: @"tcp"];
+        PASS([sFH isKindOfClass:[NSFileHandle class]],
+             "NSFileHandle binds IPv6 any-address (::)");
 
-  cFH = [NSFileHandle fileHandleAsClientAtAddress: @"::1"
- 		      service: @"32330"
- 		      protocol: @"tcp"];
-  PASS([cFH isKindOfClass:[NSFileHandle class]],
-       "NSFileHandle connects to IPv6 loopback (::1)");
+        [sFH acceptConnectionInBackgroundAndNotify];
 
-  [cFH writeData: wData];
-  limit = [NSDate dateWithTimeIntervalSinceNow: 2.0];
-  while (nil == rFH && [limit timeIntervalSinceNow] > 0.0)
-    {
-      [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
-                               beforeDate: limit];
-    }
-  PASS(rFH != nil, "NSFileHandle IPv6 connection was made");
+        cFH = [NSFileHandle fileHandleAsClientAtAddress: @"::1"
+         		      service: @"32330"
+         		      protocol: @"tcp"];
+        PASS([cFH isKindOfClass:[NSFileHandle class]],
+             "NSFileHandle connects to IPv6 loopback (::1)");
 
-  rData = [rFH availableData];
-  PASS([wData isEqual: rData],
-       "NSFileHandle -writeData:/-availableData match with IPv6 socket");
+        [cFH writeData: wData];
+        limit = [NSDate dateWithTimeIntervalSinceNow: 2.0];
+        while (nil == rFH && [limit timeIntervalSinceNow] > 0.0)
+          {
+            [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
+                                     beforeDate: limit];
+          }
+        PASS(rFH != nil, "NSFileHandle IPv6 connection was made");
+
+        rData = [rFH availableData];
+        PASS([wData isEqual: rData],
+             "NSFileHandle -writeData:/-availableData match with IPv6 socket");
+      }
+  }
 
   LEAVE_POOL
   return 0;
