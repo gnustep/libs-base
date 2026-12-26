@@ -433,6 +433,9 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
 
 @interface NSNumberFormatter (PrivateMethods)
 - (void) _resetUNumberFormat;
+- (void) _applyFormatAttributes: (NSString*)aFormat;
+- (void) _applyFormatAffixes: (NSString*)aFormat
+		     negative: (BOOL)isNegative;
 @end
 
 @implementation NSNumberFormatter
@@ -1100,6 +1103,22 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	  [self setNegativeFormat: [aFormat substringFromIndex: NSMaxRange(r)]];
 	}
     }
+
+  /* Apply the format's digit positions, grouping and literal
+   * affixes to the ICU formatter so that the 10_4 behavior honours
+   * the format.  The format used to be stored but never applied to
+   * ICU, which truncated all fractional digits (UNUM_MAX_FRACTION_DIGITS
+   * stays 0 from -init).  The digit positions and grouping come from
+   * the positive section; the literal prefix and suffix come from each
+   * section separately, so a negative section such as "-(#,##0.00)"
+   * still prints its parentheses.
+   */
+  if (MYBEHAVIOR == NSNumberFormatterBehavior10_4
+    || MYBEHAVIOR == NSNumberFormatterBehaviorDefault)
+    {
+      [self _applyFormatAttributes: _positiveFormat];
+      [self _applyFormatAffixes: _negativeFormat negative: YES];
+    }
 }
 
 - (void) setHasThousandSeparators: (BOOL)flag
@@ -1301,11 +1320,11 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
       NSString		*fracPartString;
       NSMutableString	*intPartString;
       NSMutableString	*formattedNumber;
-      NSMutableString	*intPad;
       NSRange		prefixRange;
       NSRange		decimalPlaceRange;
       NSRange		suffixRange;
       NSRange		intPartRange;
+      NSMutableString	*intPad;
       NSDecimal		representativeDecimal;
       NSDecimal		roundedDecimal;
       NSDecimalNumber	*roundedNumber;
@@ -1427,48 +1446,70 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
         = AUTORELEASE([[intPart descriptionWithLocale: locale] mutableCopy]);
       
       //sort out the padding for the integer part
-      intPartRange = [useFormat rangeOfCharacterFromSet: placeHolders];
-      if (intPartRange.location != NSNotFound)
-        {
-          int nextFormatCharLoc = intPartRange.location;
-          while (([placeHolders characterIsMember:
-            [useFormat characterAtIndex: nextFormatCharLoc]]
-            || [[useFormat substringWithRange:
-              NSMakeRange(nextFormatCharLoc, 1)] isEqual:
-          defaultThousandsSeparator])
-            && nextFormatCharLoc < [useFormat length] - 1)
-            {
-              intPartRange.length++;
-              nextFormatCharLoc++;
-            }
-        }
-      intPad = [[[useFormat substringWithRange: intPartRange]
-	mutableCopy] autorelease];
-      [intPad replaceOccurrencesOfString: defaultThousandsSeparator
-        withString: @""
-        options: 0
-        range: NSMakeRange(0, [intPad length])];
-      [intPad replaceOccurrencesOfString: @"#"
-        withString: @""
-        options: NSAnchoredSearch
-        range: NSMakeRange(0, [intPad length])];
-      if ([intPad length] > [intPartString length])
-        {
-          NSRange		ipRange;
+      //
+      // The integer part of the format runs from the first formatting
+      // character up to (but not including) the decimal separator.  The
+      // old code extended the pad over the decimal separator, so a format
+      // like "0.00" padded the integer part to two characters.
+      {
+        NSUInteger	intPartEnd;
+        NSUInteger	nextFormatCharLoc;
 
-          ipRange =
-            NSMakeRange(0, [intPad length] - [intPartString length]);
-          [intPartString insertString:
-            [intPad substringWithRange: ipRange] atIndex: 0];
-          [intPartString replaceOccurrencesOfString: @"_"
+        intPartEnd = [useFormat length];
+        if (NSNotFound
+	  != [useFormat rangeOfString: defaultDecimalSeparator].location)
+          {
+            intPartEnd
+	      = [useFormat rangeOfString: defaultDecimalSeparator].location;
+          }
+
+        intPartRange = [useFormat rangeOfCharacterFromSet: placeHolders];
+        if (intPartRange.location != NSNotFound)
+          {
+            nextFormatCharLoc = intPartRange.location;
+            /* Extend the range over the consecutive placeholder and
+             * thousands-separator characters that follow the first
+             * placeholder, but never past the decimal separator.
+             */
+            while (nextFormatCharLoc < intPartEnd
+	      && ([placeHolders characterIsMember:
+		    [useFormat characterAtIndex: nextFormatCharLoc]]
+		  || [[useFormat substringWithRange:
+		      NSMakeRange(nextFormatCharLoc, 1)] isEqual:
+		  defaultThousandsSeparator]))
+              {
+                nextFormatCharLoc++;
+              }
+            intPartRange.length = nextFormatCharLoc - intPartRange.location;
+          }
+        intPad = [[[useFormat substringWithRange: intPartRange]
+	mutableCopy] autorelease];
+        [intPad replaceOccurrencesOfString: defaultThousandsSeparator
+          withString: @""
+          options: 0
+          range: NSMakeRange(0, [intPad length])];
+        [intPad replaceOccurrencesOfString: @"#"
+          withString: @""
+          options: NSAnchoredSearch
+          range: NSMakeRange(0, [intPad length])];
+        if ([intPad length] > [intPartString length])
+          {
+            NSRange		ipRange;
+
+            ipRange =
+              NSMakeRange(0, [intPad length] - [intPartString length]);
+            [intPartString insertString:
+              [intPad substringWithRange: ipRange] atIndex: 0];
+            [intPartString replaceOccurrencesOfString: @"_"
 	    withString: @" "
 	    options: 0
 	    range: NSMakeRange(0, [intPartString length])];
-          [intPartString replaceOccurrencesOfString: @"#"
+            [intPartString replaceOccurrencesOfString: @"#"
 	    withString: @"0"
 	    options: 0
 	    range: NSMakeRange(0, [intPartString length])];
-        }
+          }
+      }
       // fix the thousands separators up
       if (displayThousandsSeparators && [intPartString length] > 3)
         {
@@ -1487,38 +1528,89 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
       if (displayFractionalPart)
         {
           NSMutableString	*ms;
+          NSUInteger	mandatoryFracDigits = 0;
+          NSUInteger	i;
+
+          /* Count the mandatory ('0') digit positions in the format's
+           * fractional part.  If there are none, every fractional digit
+           * is optional and a zero fraction must not be displayed at all
+           * (Cocoa shows "1" rather than "1." or "1.0" for the format
+           * "0.#" applied to 1).
+           */
+          for (i = 0; i < [fracPad length]; i++)
+            {
+              if ([fracPad characterAtIndex: i] == '0')
+                mandatoryFracDigits++;
+            }
 
           fracPart = [fracPart decimalNumberByMultiplyingByPowerOf10:
             decimalPlaces];
           ms = [[fracPart descriptionWithLocale: locale] mutableCopy];
-          if ([fracPad length] > [ms length])
-            {
-              NSRange fpRange;
 
-              fpRange = NSMakeRange([ms length],
-                ([fracPad length] - [ms length]));
-              [ms insertString:
-                [fracPad substringWithRange: fpRange] atIndex: 0];
-              [ms replaceOccurrencesOfString: @"#"
-                withString: @""
-                options: (NSBackwardsSearch | NSAnchoredSearch)
-                range: NSMakeRange(0, [ms length])];
-              [ms replaceOccurrencesOfString: @"#"
-                withString: @"0"
-                options: 0
-                range: NSMakeRange(0, [ms length])];
-              [ms replaceOccurrencesOfString: @"_"
-                withString: @" "
-                options: 0
-                range: NSMakeRange(0, [ms length])];
+          if (0 == mandatoryFracDigits)
+            {
+              /* Check whether the fraction is zero: the only digit that
+               * can appear is '0' (the value was rounded and the
+               * separator/thousands characters were stripped by the
+               * locale above). */
+              BOOL fracIsZero = ([ms length] > 0);
+
+              for (i = 0; i < [ms length]; i++)
+                {
+                  if ([ms characterAtIndex: i] != '0')
+                    {
+                      fracIsZero = NO;
+                      break;
+                    }
+                }
+
+              if (fracIsZero)
+                {
+                  /* Zero fraction with only optional digit positions:
+                   * do not display the fractional part at all. */
+                  [ms release];
+                  displayFractionalPart = NO;
+                }
             }
-          [ms replaceOccurrencesOfString: @"0"
-            withString: @""
-            options: (NSBackwardsSearch | NSAnchoredSearch)
-            range: NSMakeRange(0, [ms length])];
-          fracPartString = AUTORELEASE(ms);
-          [formattedNumber appendString: [self decimalSeparator]];
-          [formattedNumber appendString: fracPartString];
+
+          if (displayFractionalPart)
+            {
+              if ([fracPad length] > [ms length])
+                {
+                  NSRange fpRange;
+
+                  fpRange = NSMakeRange([ms length],
+                    ([fracPad length] - [ms length]));
+                  [ms insertString:
+                    [fracPad substringWithRange: fpRange] atIndex: 0];
+                  [ms replaceOccurrencesOfString: @"#"
+                    withString: @""
+                    options: (NSBackwardsSearch | NSAnchoredSearch)
+                    range: NSMakeRange(0, [ms length])];
+                  [ms replaceOccurrencesOfString: @"#"
+                    withString: @"0"
+                    options: 0
+                    range: NSMakeRange(0, [ms length])];
+                  [ms replaceOccurrencesOfString: @"_"
+                    withString: @" "
+                    options: 0
+                    range: NSMakeRange(0, [ms length])];
+                }
+              if (0 == mandatoryFracDigits)
+                {
+                  /* All fraction positions are optional ('#'): strip
+                   * trailing zeros so that, for example, the format
+                   * "#,###.##" shows 1.1 rather than 1.10.  Mandatory
+                   * ('0') positions keep their zeros. */
+                  [ms replaceOccurrencesOfString: @"0"
+                    withString: @""
+                    options: (NSBackwardsSearch | NSAnchoredSearch)
+                    range: NSMakeRange(0, [ms length])];
+                }
+              fracPartString = AUTORELEASE(ms);
+              [formattedNumber appendString: [self decimalSeparator]];
+              [formattedNumber appendString: fracPartString];
+            }
         }
       /*FIXME - the suffix doesn't behave the same as on Mac OS X.
        * Our suffix is everything which follows the final formatting
@@ -2435,4 +2527,207 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   return;
 #endif
 }
+
+/* Extract the digit positions and grouping implied by a format
+ * string and apply them to the ICU formatter.  This makes the
+ * 10_4 behavior honour -setFormat: (previously the format was
+ * stored but never applied, so all fractional digits were
+ * truncated).
+ */
+- (void) _applyFormatAttributes: (NSString*)aFormat
+{
+#if GS_USE_ICU == 1
+  NSUInteger	i;
+  NSUInteger	length;
+  NSUInteger	intDigits = 0;	/* digit positions before separator */
+  NSUInteger	reqIntDigits = 0;	/* '0' positions before separator */
+  NSUInteger	fracDigits = 0;
+  NSUInteger	reqFracDigits = 0;
+  NSUInteger	firstStruct = NSNotFound; /* first digit/separator position */
+  NSUInteger	lastStruct = 0;	/* last digit/separator position + 1 */
+  BOOL		seenSeparator = NO;
+  BOOL		hasGrouping = NO;
+
+  if (nil == aFormat || 0 == [aFormat length])
+    {
+      return;
+    }
+
+  length = [aFormat length];
+  for (i = 0; i < length; i++)
+    {
+      unichar c = [aFormat characterAtIndex: i];
+
+      if (c == '0' || c == '#')
+	{
+	  if (seenSeparator)
+	    {
+	      fracDigits++;
+	      if (c == '0')
+		reqFracDigits++;
+	    }
+	  else
+	    {
+	      intDigits++;
+	      if (c == '0')
+		reqIntDigits++;
+	    }
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
+	}
+      else if (c == _decimalSeparator)
+	{
+	  seenSeparator = YES;
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
+	}
+      else if (c == _thousandSeparator)
+	{
+	  hasGrouping = YES;
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
+	}
+    }
+
+  /* The format must provide at least one digit position,
+   * otherwise it is not a numeric format we can interpret.
+   */
+  if (0 == intDigits && 0 == fracDigits)
+    {
+      return;
+    }
+
+  /* The '0' positions are mandatory digit positions; the '#' positions
+   * are optional.  Only the mandatory positions bound the minimum number
+   * of digits.  The format does not bound the maximum number of integer
+   * digits (a format like "#,##0" must still print 1234), so we leave
+   * UNUM_MAX_INTEGER_DIGITS at its ICU default.  For the fraction, the
+   * mandatory positions set the minimum and the total number of positions
+   * sets the maximum.
+   */
+  [internal setAttribute: (int32_t)reqIntDigits
+		    forKey: UNUM_MIN_INTEGER_DIGITS];
+  [internal setAttribute: (int32_t)reqFracDigits
+		    forKey: UNUM_MIN_FRACTION_DIGITS];
+  [internal setAttribute: (int32_t)fracDigits
+		    forKey: UNUM_MAX_FRACTION_DIGITS];
+  if (hasGrouping)
+    {
+      /* A formatter opened without a style (NSNumberFormatterNoStyle maps
+       * to ICU's UNUM_IGNORE) has no grouping size, so setting
+       * UNUM_GROUPING_USED alone would not group anything.  Query the
+       * locale's default grouping size from a temporary decimal formatter
+       * and apply it, unless a grouping size has already been set.
+       */
+      if (0 == [internal attributeForKey: UNUM_GROUPING_SIZE])
+	{
+	  UErrorCode	    err = U_ZERO_ERROR;
+	  UNumberFormat *tmp;
+	  const char     *cLocaleId
+	    = [[internal->_locale localeIdentifier] UTF8String];
+	  int32_t	    gsize = 0;
+
+	  /* unum_open() may report a warning (e.g. U_USING_DEFAULT_WARNING)
+	   * even though the formatter is usable, so only treat a genuine
+	   * failure as an error here.
+	   */
+	  tmp = unum_open (UNUM_DECIMAL, NULL, 0, cLocaleId, NULL, &err);
+	  if (NULL != tmp)
+	    {
+	      gsize = unum_getAttribute (tmp, UNUM_GROUPING_SIZE);
+	      unum_close (tmp);
+	    }
+	  if (gsize <= 0)
+	    {
+	      /* The locale provides no grouping size (this happens for the
+	       * POSIX/C locale, which ICU reports as en_US_POSIX).  The
+	       * format explicitly requests grouping, so fall back to the
+	       * standard grouping size of 3, matching the 10_0 behavior.
+	       */
+	      gsize = 3;
+	    }
+	  [internal setAttribute: gsize forKey: UNUM_GROUPING_SIZE];
+	}
+      [internal setBool: YES forKey: UNUM_GROUPING_USED];
+    }
+
+  /* Any characters before the first digit/separator position are a
+   * literal prefix and any characters after the last one are a literal
+   * suffix; apply them so that formats such as "0%" keep their "%" and
+   * "-(#,##0.00)" keeps its parentheses.
+   */
+  if (NSNotFound != firstStruct && firstStruct > 0)
+    {
+      [internal setTextAttribute: [aFormat substringToIndex: firstStruct]
+  		 forKey: UNUM_POSITIVE_PREFIX];
+    }
+  if (lastStruct < length)
+    {
+      [internal setTextAttribute: [aFormat substringFromIndex: lastStruct]
+  		 forKey: UNUM_POSITIVE_SUFFIX];
+    }
+#endif
+}
+
+//--------------------------------------------------------------------
+/* Extract the literal prefix and suffix of a format section and apply
+ * them as the negative affixes, so that a negative section such as
+ * "-(#,##0.00)" prints its parentheses.  The digit positions and
+ * grouping are shared with the positive section (ICU has only one set
+ * of digit attributes), so only the affixes are taken from here.
+ */
+- (void) _applyFormatAffixes: (NSString*)aFormat
+		     negative: (BOOL)isNegative
+{
+#if GS_USE_ICU == 1
+  NSUInteger	i;
+  NSUInteger	length;
+  NSUInteger	firstStruct = NSNotFound;
+  NSUInteger	lastStruct = 0;
+
+  if (nil == aFormat || 0 == [aFormat length])
+    {
+      return;
+    }
+
+  length = [aFormat length];
+  for (i = 0; i < length; i++)
+    {
+      unichar c = [aFormat characterAtIndex: i];
+
+      if (c == '0' || c == '#' || c == _decimalSeparator
+	  || c == _thousandSeparator)
+	{
+	  if (NSNotFound == firstStruct)
+	    firstStruct = i;
+	  lastStruct = i + 1;
+	}
+    }
+
+  /* Without a digit position this is not a numeric section we can
+   * interpret; leave the affixes alone.
+   */
+  if (NSNotFound == firstStruct)
+    {
+      return;
+    }
+
+  if (firstStruct > 0)
+    {
+      [internal setTextAttribute: [aFormat substringToIndex: firstStruct]
+  		 forKey: isNegative ? UNUM_NEGATIVE_PREFIX
+  			      : UNUM_POSITIVE_PREFIX];
+    }
+  if (lastStruct < length)
+    {
+      [internal setTextAttribute: [aFormat substringFromIndex: lastStruct]
+  		 forKey: isNegative ? UNUM_NEGATIVE_SUFFIX
+  			      : UNUM_POSITIVE_SUFFIX];
+    }
+#endif
+}
+
 @end
