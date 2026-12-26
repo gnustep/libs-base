@@ -97,6 +97,40 @@ int main()
   PASS([wData isEqual: rData],
        "NSFileHandle -writeData:/-availableData match with socket");
 
+  /* Test 2: IPv6 any-address bind ("::") and loopback connect ("::1")
+     This test would crash with a stack buffer overflow before the
+     sockaddr_storage fix, since GSPrivateSockaddrSetup writes a 28-byte
+     sockaddr_in6 into a 16-byte struct sockaddr buffer. */
+  [rFH release];
+  rFH = nil;
+
+  sFH = [NSFileHandle fileHandleAsServerAtAddress: @"::"
+ 		       service: @"32330"
+ 		       protocol: @"tcp"];
+  PASS([sFH isKindOfClass:[NSFileHandle class]],
+       "NSFileHandle binds IPv6 any-address (::)");
+
+  [sFH acceptConnectionInBackgroundAndNotify];
+
+  cFH = [NSFileHandle fileHandleAsClientAtAddress: @"::1"
+ 		      service: @"32330"
+ 		      protocol: @"tcp"];
+  PASS([cFH isKindOfClass:[NSFileHandle class]],
+       "NSFileHandle connects to IPv6 loopback (::1)");
+
+  [cFH writeData: wData];
+  limit = [NSDate dateWithTimeIntervalSinceNow: 2.0];
+  while (nil == rFH && [limit timeIntervalSinceNow] > 0.0)
+    {
+      [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
+                               beforeDate: limit];
+    }
+  PASS(rFH != nil, "NSFileHandle IPv6 connection was made");
+
+  rData = [rFH availableData];
+  PASS([wData isEqual: rData],
+       "NSFileHandle -writeData:/-availableData match with IPv6 socket");
+
   LEAVE_POOL
   return 0;
 }
