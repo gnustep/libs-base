@@ -2075,15 +2075,25 @@ skip_fork_implementation:
 {
   if (_hasCollected == NO)
     {
+      BOOL lost = NO;
       int result = 0;
       int status = 0;
 
       [tasksLock lock];
       if (NSMapGet(activeTasks, (void*)(intptr_t)_taskId) == (void*)self)
 	{
-	  errno = 0;
-	  result = waitpid(_taskId, &status, WNOHANG);
-	  if (result > 0 && (WIFEXITED(status) || WIFSIGNALED(status)))
+	  do
+	    {
+	      errno = 0;
+	      result = waitpid(_taskId, &status, WNOHANG);
+	    }
+	  while (result < 0 && EINTR == errno);
+	  if (result < 0 && ECHILD == errno)
+	    {
+	      lost = YES;
+	    }
+	  if (YES == lost
+	    || (result > 0 && (WIFEXITED(status) || WIFSIGNALED(status))))
 	    {
 	      IF_NO_ARC([[self retain] autorelease];)
 	      NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
@@ -2115,6 +2125,13 @@ skip_fork_implementation:
 	      NSLog(@"Warning ... task %d neither exited nor signalled",
 		result);
 	    }
+	}
+      else if (YES == lost)
+	{
+	  NSLog(@"Warning ... the exit status of task %d was collected"
+	    @" by other code (or SIGCHLD is ignored)", _taskId);
+	  [self _terminatedChild: -1
+			  reason: NSTaskTerminationReasonExit];
 	}
     }
 }
