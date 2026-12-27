@@ -25,6 +25,13 @@
 
 @implementation	Waiter
 
+- (void) dealloc
+{
+  DESTROY(lock);
+  DESTROY(path);
+  DEALLOC
+}
+
 - (id) initWithPath: (NSString*)aPath
 {
   if (nil != (self = [super init]))
@@ -135,6 +142,8 @@ main()
     done, THREADS * TASKS);
   PASS(good == done,
     "every task which ended has its exit status (%u of %u)", good, done);
+
+  RELEASE(waiter);
 #endif
   END_SET("NSTask waiting in threads")
   return 0;
