@@ -928,22 +928,38 @@ NSDecimalMin(NSDecimal *result)
 static double
 GSDecimalDouble(GSDecimal *number)
 {
+  unsigned short words[8] = {0};
   double d = 0.0;
   int i;
+  int j;
 
   if (!number->validNumber)
     return NAN;
 
-  // Sum up the digits
   for (i = 0; i < number->length; i++)
     {
-      d *= 10;
-      d += number->cMantissa[i];
-    }
+      unsigned carry = number->cMantissa[i];
 
-  // multiply with the exponent
-  // There is also a GNU extension pow10!!
-  d *= pow(10, number->exponent);
+      for (j = 0; j < 8; j++)
+	{
+	  unsigned w = words[j] * 10 + carry;
+
+	  words[j] = w & 0xffff;
+	  carry = w >> 16;
+	}
+    }
+  for (j = 7; j >= 0; j--)
+    {
+      d = d * 65536.0 + words[j];
+    }
+  for (i = number->exponent; i < 0; i++)
+    {
+      d /= 10;
+    }
+  for (i = number->exponent; i > 0; i--)
+    {
+      d *= 10;
+    }
 
   if (number->isNegative)
     d = -d;
@@ -1628,11 +1644,11 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
   k = 0;
   used = 0;
 
-  while ((k < l->length) || (n1.length))
+  while ((used < l->length) || (n1.length))
     {
       while (NSOrderedAscending == NSDecimalCompare(&n1, r))
         {
-	  if (NSDecimalMaxDigit-1 == k)
+	  if (NSDecimalMaxDigit == k)
 	    break;
 	  if (n1.exponent)
 	    {
@@ -1659,7 +1675,7 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
 		  if (-128 == result->exponent)
 		    {
 		      // use this as an end flag
-		      k = NSDecimalMaxDigit-1;
+		      k = NSDecimalMaxDigit;
 		      break;
 		    }
 		  // Borrow one digit
@@ -1667,13 +1683,17 @@ GSSimpleDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r,
 		  n1.length++;
 		  result->exponent--;
 		}
-	      k++;
+	      if (k == 0 || result->length > 1 || result->cMantissa[0] != 0)
+		{
+		  k++;
+		  result->length++;
+		}
 	      result->cMantissa[k-1] = 0;
-	      result->length++;
 	    }
 	}
 
-      if (NSDecimalMaxDigit-1 == k)
+      if (NSDecimalMaxDigit == k
+	&& NSOrderedAscending == NSDecimalCompare(&n1, r))
         {
 	  error = NSCalculationLossOfPrecision;
 	  break;

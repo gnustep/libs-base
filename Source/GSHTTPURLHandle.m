@@ -318,7 +318,14 @@ debugWrite(GSHTTPURLHandle *handle, NSData *data)
       obj = RETAIN([urlCache objectForKey: k]);
       if (obj != nil)
         {
-          ASSIGN(((GSHTTPURLHandle*)obj)->url, newUrl);
+          GSHTTPURLHandle	*h = (GSHTTPURLHandle*)obj;
+
+          if (NO == [[h->url absoluteString] isEqual: [newUrl absoluteString]]
+            && [h status] == NSURLHandleLoadSucceeded)
+            {
+              [h endLoadInBackground];
+            }
+          ASSIGN(h->url, newUrl);
 	  [urlOrder removeObjectIdenticalTo: obj];
 	  [urlOrder addObject: obj];
 	}

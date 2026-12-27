@@ -86,6 +86,12 @@ extern int WSAAPI inet_pton(int , const char *, void *);
 #include <arpa/inet.h>
 #endif /* !_WIN32 */
 
+#if defined(_WIN32) && !defined(HAVE_STRTOK_R)
+/* The Windows C runtime has no strtok_r, but its strtok_s is equivalent.
+ */
+#define	strtok_r	strtok_s
+#endif
+
 //#undef	HAVE_RESOLV_H
 //#undef	HAVE_NS_INITPARSE
 //#undef	HAVE_GETHOSTBYNAME_R

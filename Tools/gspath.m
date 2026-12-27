@@ -78,6 +78,7 @@ main(int argc, char** argv, char **env)
       BOOL	ok = YES;
       NSString	*name = [[args objectAtIndex: 1] lowercaseString];
       NSString	*sep;
+      NSString	*txt;
 
 #ifdef	__MINGW__
       sep = @";";
@@ -87,50 +88,55 @@ main(int argc, char** argv, char **env)
 
       if ([name isEqualToString: @"defaults"] == YES)
 	{
-	  GSPrintf(stdout, @"%@", GSDefaultsRootForUser(nil));
+	  txt = GSDefaultsRootForUser(nil);
 	}
       else if ([name isEqualToString: @"path"] == YES)
 	{
 	  NSArray	*directories;
-	  NSString	*path;
 
 	  directories = NSSearchPathForDirectoriesInDomains
 	    (GSToolsDirectory, NSAllDomainsMask, YES);
-	  path = [directories componentsJoinedByString: sep];
-	  GSPrintf(stdout, @"%@", path);
+	  txt = [directories componentsJoinedByString: sep];
 	}
       else if ([name isEqualToString: @"devpath"] == YES)
 	{
 	  NSArray	*directories;
-	  NSString	*path;
 
 	  directories = NSSearchPathForDirectoriesInDomains
 	    (NSDeveloperDirectory, NSAllDomainsMask, YES);
-	  path = [directories componentsJoinedByString: sep];
-	  GSPrintf(stdout, @"%@", path);
+	  txt = [directories componentsJoinedByString: sep];
 	}
       else if ([name isEqualToString: @"libpath"] == YES)
 	{
 	  NSArray	*directories;
-	  NSString	*path;
 
 	  directories = NSSearchPathForDirectoriesInDomains
 	    (GSLibrariesDirectory, NSAllDomainsMask, YES);
-	  path = [directories componentsJoinedByString: sep];
-	  GSPrintf(stdout, @"%@", path);
+	  txt = [directories componentsJoinedByString: sep];
 	}
       else if ([name isEqualToString: @"user"] == YES)
 	{
-	  GSPrintf(stdout, @"%@", NSHomeDirectory());
+	  txt = NSHomeDirectory();
 	}
       else
 	{
+	  txt = nil;
 	  ok = NO;	// Unrecognised option
 	}
       if (ok == YES)
 	{
-	  [pool drain];
-	  return 0;
+	  if (GSPrintf(stdout, @"%@", txt))
+	    {
+	      fflush(stdout);
+	      [pool drain];
+	      return 0;
+	    }
+	  else
+	    {
+	      GSPrintf(stderr, @"Failed to write '%@'\n", txt);
+	      [pool drain];
+	      return 1;
+	    }
 	}
     }
 

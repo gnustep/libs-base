@@ -131,26 +131,36 @@ static SEL	remSel;
     {
       id	array;
 
-      array = [(NSKeyedUnarchiver*)coder _decodeArrayOfObjectsForKey:
-						@"NS.objects"];
-      if (array == nil)
+      NS_DURING
 	{
-	  unsigned	i = 0;
-	  NSString	*key;
-	  id		val;
+	  array = [(NSKeyedUnarchiver*)coder
+	    _decodeArrayOfObjectsForKey: @"NS.objects"];
 
-	  array = [NSMutableArray arrayWithCapacity: 2];
-	  key = [NSString stringWithFormat: @"NS.object.%u", i];
-	  val = [(NSKeyedUnarchiver*)coder decodeObjectForKey: key];
-
-	  while (val != nil)
+	  if (array == nil)
 	    {
-	      [array addObject: val];
-	      i++;
+	      unsigned	i = 0;
+	      NSString	*key;
+	      id		val;
+
+	      array = [NSMutableArray arrayWithCapacity: 2];
 	      key = [NSString stringWithFormat: @"NS.object.%u", i];
 	      val = [(NSKeyedUnarchiver*)coder decodeObjectForKey: key];
+
+	      while (val != nil)
+		{
+		  [array addObject: val];
+		  i++;
+		  key = [NSString stringWithFormat: @"NS.object.%u", i];
+		  val = [(NSKeyedUnarchiver*)coder decodeObjectForKey: key];
+		}
 	    }
 	}
+      NS_HANDLER
+	{
+	  RELEASE(self);
+	  [localException raise];
+	}
+      NS_ENDHANDLER
       self = [self initWithArray: array];
     }
   else

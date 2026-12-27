@@ -1055,7 +1055,10 @@ pty_slave(const char* name)
 {
   [tasksLock lock];
   IF_NO_ARC([[self retain] autorelease];)
-  NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+  if (NSMapGet(activeTasks, (void*)(intptr_t)_taskId) == (void*)self)
+    {
+      NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+    }
   [tasksLock unlock];
   _terminationStatus = status;
   _terminationReason = reason;
@@ -1577,74 +1580,28 @@ GSPrivateCheckTasks()
 
   if (YES == hadChildSignal)
     {
-      int result;
-      int status;
+      NSArray	*a;
+      unsigned	c;
 
       hadChildSignal = NO;
 
-      do
+      [tasksLock lock];
+      a = NSAllMapTableValues(activeTasks);
+      [tasksLock unlock];
+      c = [a count];
+      while (c-- > 0)
 	{
-	  NSTask	*t;
+	  NSConcreteUnixTask	*t = [a objectAtIndex: c];
 
-	  errno = 0;
-	  result = waitpid(-1, &status, WNOHANG);
-	  if (result < 0)
+	  if (NO == t->_hasCollected)
 	    {
-#if	defined(WAITDEBUG)
-	      [tasksLock lock];
-	      t = (NSTask*)NSMapGet(activeTasks, (void*)(intptr_t)result);
-	      IF_NO_ARC([[t retain] autorelease];)
-	      [tasksLock unlock];
-	      if (t != nil)
+	      [t _collectChild];
+	      if (YES == t->_hasCollected)
 		{
-	          NSLog(@"waitpid result %d, error %@",
-		    result, [NSError _last]);
+		  found = YES;
 		}
-#endif
-	    }
-	  else if (result > 0)
-	    {
-	      [tasksLock lock];
-	      t = (NSTask*)NSMapGet(activeTasks, (void*)(intptr_t)result);
-	      IF_NO_ARC([[t retain] autorelease];)
-	      [tasksLock unlock];
-	      if (t != nil)
-		{
-		  if (WIFEXITED(status))
-		    {
-#if	defined(WAITDEBUG)
-		      NSLog(@"waitpid %d, exit status = %d",
-			result, status);
-#endif
-		      [t _terminatedChild: WEXITSTATUS(status)
-                        reason: NSTaskTerminationReasonExit];
-		      found = YES;
-		    }
-		  else if (WIFSIGNALED(status))
-		    {
-#if	defined(WAITDEBUG)
-		      NSLog(@"waitpid %d, termination status = %d",
-			result, status);
-#endif
-		      [t _terminatedChild: WTERMSIG(status)
-                        reason: NSTaskTerminationReasonUncaughtSignal];
-		      found = YES;
-		    }
-		  else
-		    {
-		      NSLog(@"Warning ... task %d neither exited nor signalled",
-			result);
-		    }
-		}
-#if	defined(WAITDEBUG)
-	      else
-		{
-		  NSLog(@"Received signal for unknown child %d", result);
-		}
-#endif
 	    }
 	}
-      while (result > 0);
     }
   return found;
 }
@@ -1873,8 +1830,13 @@ GSPrivateCheckTasks()
       }
 
     /* Spawn the process */
+    [tasksLock lock];
     spawn_result = posix_spawn(&pid, executable, &file_actions, &attr,
                                (char* const*)args, (char* const*)envl);
+    if (spawn_result != 0)
+      {
+        [tasksLock unlock];
+      }
 
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29))
     /* If POSIX_SPAWN_SETSID failed (e.g., in containers), fall back to fork()
@@ -2054,7 +2016,6 @@ use_fork_implementation:
     }
   else
     {
-      [tasksLock unlock];
 #if defined(USE_POSIX_SPAWN)
 skip_fork_implementation:
 #endif
@@ -2062,7 +2023,6 @@ skip_fork_implementation:
       _hasLaunched = YES;
       ASSIGN(_launchPath, lpath);	// Actual path used.
 
-      [tasksLock lock];
       NSMapInsert(activeTasks, (void*)(intptr_t)_taskId, (void*)self);
       [tasksLock unlock];
 
@@ -2115,11 +2075,31 @@ skip_fork_implementation:
 {
   if (_hasCollected == NO)
     {
-      int result;
-      int status;
+      BOOL lost = NO;
+      int result = 0;
+      int status = 0;
 
-      errno = 0;
-      result = waitpid(_taskId, &status, WNOHANG);
+      [tasksLock lock];
+      if (NSMapGet(activeTasks, (void*)(intptr_t)_taskId) == (void*)self)
+	{
+	  do
+	    {
+	      errno = 0;
+	      result = waitpid(_taskId, &status, WNOHANG);
+	    }
+	  while (result < 0 && EINTR == errno);
+	  if (result < 0 && ECHILD == errno)
+	    {
+	      lost = YES;
+	    }
+	  if (YES == lost
+	    || (result > 0 && (WIFEXITED(status) || WIFSIGNALED(status))))
+	    {
+	      IF_NO_ARC([[self retain] autorelease];)
+	      NSMapRemove(activeTasks, (void*)(intptr_t)_taskId);
+	    }
+	}
+      [tasksLock unlock];
       if (result > 0)
 	{
 	  if (WIFEXITED(status))
@@ -2145,6 +2125,13 @@ skip_fork_implementation:
 	      NSLog(@"Warning ... task %d neither exited nor signalled",
 		result);
 	    }
+	}
+      else if (YES == lost)
+	{
+	  NSLog(@"Warning ... the exit status of task %d was collected"
+	    @" by other code (or SIGCHLD is ignored)", _taskId);
+	  [self _terminatedChild: -1
+			  reason: NSTaskTerminationReasonExit];
 	}
     }
 }

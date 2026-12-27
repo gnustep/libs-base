@@ -25,6 +25,15 @@
 #import "Testing.h"
 #import "ObjectTesting.h"
 #import <Foundation/Foundation.h>
+/* The IPv6 test below probes raw sockets, so it needs the platform socket
+ * headers.  Windows uses the winsock2 API instead of the POSIX one. */
+#ifdef _WIN32
+#import <winsock2.h>
+#import <WS2tcpip.h>
+#else
+#import <sys/socket.h>
+#import <unistd.h>
+#endif
 
 #define GST_PORT @"32329"
 
@@ -96,6 +105,59 @@ int main()
   rData = [rFH availableData];
   PASS([wData isEqual: rData],
        "NSFileHandle -writeData:/-availableData match with socket");
+
+  /* Test 2: IPv6 any-address bind ("::") and loopback connect ("::1")
+     This test would crash with a stack buffer overflow before the
+     sockaddr_storage fix, since GSPrivateSockaddrSetup writes a 28-byte
+     sockaddr_in6 into a 16-byte struct sockaddr buffer.
+     Skip on systems where the kernel has no IPv6 support (the raw socket
+     probe below fails there). */
+  {
+#ifdef _WIN32
+    SOCKET v6sock = socket(AF_INET6, SOCK_STREAM, 0);
+    BOOL hasIPv6 = (v6sock != INVALID_SOCKET);
+    if (hasIPv6)
+      closesocket(v6sock);
+#else
+    int v6sock = socket(AF_INET6, SOCK_STREAM, 0);
+    BOOL hasIPv6 = (v6sock >= 0);
+    if (hasIPv6)
+      close(v6sock);
+#endif
+
+    if (hasIPv6)
+      {
+        [rFH release];
+        rFH = nil;
+
+        sFH = [NSFileHandle fileHandleAsServerAtAddress: @"::"
+         		       service: @"32330"
+         		       protocol: @"tcp"];
+        PASS([sFH isKindOfClass:[NSFileHandle class]],
+             "NSFileHandle binds IPv6 any-address (::)");
+
+        [sFH acceptConnectionInBackgroundAndNotify];
+
+        cFH = [NSFileHandle fileHandleAsClientAtAddress: @"::1"
+         		      service: @"32330"
+         		      protocol: @"tcp"];
+        PASS([cFH isKindOfClass:[NSFileHandle class]],
+             "NSFileHandle connects to IPv6 loopback (::1)");
+
+        [cFH writeData: wData];
+        limit = [NSDate dateWithTimeIntervalSinceNow: 2.0];
+        while (nil == rFH && [limit timeIntervalSinceNow] > 0.0)
+          {
+            [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
+                                     beforeDate: limit];
+          }
+        PASS(rFH != nil, "NSFileHandle IPv6 connection was made");
+
+        rData = [rFH availableData];
+        PASS([wData isEqual: rData],
+             "NSFileHandle -writeData:/-availableData match with IPv6 socket");
+      }
+  }
 
   LEAVE_POOL
   return 0;

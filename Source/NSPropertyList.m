@@ -23,6 +23,7 @@
    */
 
 #import "common.h"
+#include <float.h>
 #import "GNUstepBase/GSMime.h"
 
 #import "Foundation/NSArray.h"
@@ -31,6 +32,7 @@
 #import "Foundation/NSCalendarDate.h"
 #import "Foundation/NSCharacterSet.h"
 #import "Foundation/NSData.h"
+#import "Foundation/NSDecimalNumber.h"
 #import "Foundation/NSDictionary.h"
 #import "Foundation/NSEnumerator.h"
 #import "Foundation/NSError.h"
@@ -1939,6 +1941,18 @@ static const char	*indentStrings[] = {
   "\t\t\t\t\t\t"
 };
 
+static NSString *
+RealString(NSNumber *obj)
+{
+  double	d = [obj doubleValue];
+
+  if ([obj isKindOfClass: [NSDecimalNumber class]] || !isfinite(d))
+    {
+      return [obj stringValue];
+    }
+  return [NSString stringWithFormat: @"%.*g", DBL_DIG + 2, d];
+}
+
 /**
  * obj is the object to be written out<br />
  * loc is the locale for formatting (or nil to indicate no formatting)<br />
@@ -2031,14 +2045,14 @@ OAppend(id obj, NSDictionary *loc, unsigned lev, unsigned step,
 	  if (x == NSPropertyListXMLFormat_v1_0)
 	    {
 	      [dest appendBytes: "<real>" length: 6];
-	      XString([obj stringValue], dest);
+	      XString(RealString(obj), dest);
 	      [dest appendBytes: "</real>\n" length: 8];
 	    }
 	  else if (x == NSPropertyListGNUstepFormat)
 	    {
 	      [dest appendBytes: "<*R" length: 3];
 	      [dest appendData:
-	        [[obj stringValue] dataUsingEncoding: NSASCIIStringEncoding]];
+	        [RealString(obj) dataUsingEncoding: NSASCIIStringEncoding]];
 	      [dest appendBytes: ">" length: 1];
 	    }
 	  else

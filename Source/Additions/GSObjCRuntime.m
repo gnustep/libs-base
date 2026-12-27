@@ -2041,11 +2041,21 @@ GSPrintf (FILE *fptr, NSString* format, ...)
   if (data != nil)
     {
       unsigned int      length = [data length];
+      const uint8_t	*bytes = (const uint8_t*)[data bytes];
 
-      if (length == 0 || fwrite([data bytes], 1, length, fptr) == length)
-        {
-          ok = YES;
-        }
+      if (length == 0)
+	{
+	  ok = YES;
+	}
+      else
+	{
+	  unsigned int	written = fwrite(bytes, 1, length, fptr);
+
+	  if (written == length)
+	    {
+	      ok = YES;
+	    }
+	}
     }
   [arp drain];
   return ok;
