@@ -354,7 +354,15 @@ BOOL
 GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
   NSString *service, NSString *protocol, struct sockaddr *sin)
 {
-  memset(sin, '\0', sizeof(*sin));
+  /*
+   * Clear the whole sockaddr_storage, not just a struct sockaddr.  An
+   * IPv6 sockaddr_in6 is larger than a struct sockaddr, so clearing only
+   * sizeof(struct sockaddr) leaves the trailing bytes (notably
+   * sin6_scope_id) uninitialized; bind()/connect() then fail on Windows,
+   * which validates the structure, while the kernel tolerates the garbage
+   * on other platforms.  All callers pass a struct sockaddr_storage.
+   */
+  memset(sin, '\0', sizeof(struct sockaddr_storage));
   sin->sa_family = AF_INET;
 
   /* If we were given a hostname, we use any address for that host.
