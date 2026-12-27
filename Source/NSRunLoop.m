@@ -1266,8 +1266,9 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
     }
   if (timerDate(t) == d)
     {
-      NSTimeInterval	ti = [d timeIntervalSinceReferenceDate];
+      NSTimeInterval	base = [d timeIntervalSinceReferenceDate];
       NSTimeInterval	increment = [t timeInterval];
+      NSTimeInterval	ti;
 
       if (increment <= 0.0)
 	{
@@ -1279,28 +1280,23 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	  return NO;
 	}
 
-      ti += increment;	// Hopefully a single increment will do.
-
-      if (ti < now)
+      ti = (now - base);
+      if (ti <= increment)
 	{
-	  NSTimeInterval	add;
-
-	  /* Just incrementing the date was insufficient to bring it to
-	   * the current time, so we must have missed one or more fire
-	   * opportunities, or the fire date has been set on the timer.
-	   * If a fire date long ago has been set and the increment value
-	   * is really small, we might need to increment very many times
-	   * to get the new fire date.  To avoid looping for ages, we
-	   * calculate the number of increments needed and do them in one
-	   * go.
-	   */
-	  add = floor((now - ti) / increment);
-	  ti += (increment * add);
-	  if (ti < now)
+	  if (ti < 0.0)
 	    {
-	      ti += increment;
+	      /* The fire date is in the future, so it must have been
+	       * reset while firing and we should start from that.
+	       */
+	      return YES;
 	    }
+	  ti = increment;
 	}
+      else
+	{
+	  ti = (floor(ti / increment) + 1) * increment;
+	}
+      ti += base;
       RELEASE(t->_date);
       t->_date = [[NSDate alloc] initWithTimeIntervalSinceReferenceDate: ti];
     }
@@ -1373,16 +1369,26 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 	      [timer fire];
 	      GSPrivateNotifyASAP(context->mode);
 	      IF_NO_ARC([arp emptyPool];)
+	      now = GSPrivateTimeNow();
 	      if (updateTimer(timer, d, now) == YES)
 		{
 		  /* Updated ... replace in heap.
 		   */
 		  [timerHeap push: timer];
-		  mask = save;
+		  mask = timer->_modeMask;
+		  mask &= contextModeMask;
 		  while (mask)
 		    {
 		      modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
 		      c = myvars->contexts[modeIndex];
+		      if ((save & (1<<modeIndex)) == 0)
+			{
+			  /* This mode is not in the saved set, so the timer
+			   * must have been added to it while firing.  We need
+			   * to remove and re-add with the correct fire date.
+			   */
+			  [c->timerHeap removeObjectIdenticalTo: timer];
+			}
 		      [c->timerHeap push: timer];
 		    }
 		}

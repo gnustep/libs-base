@@ -9,6 +9,14 @@
 
 #include <math.h>
 
+static NSString *
+TS(NSDate *d)
+{
+  return [[NSCalendarDate dateWithTimeIntervalSinceReferenceDate:
+    [d timeIntervalSinceReferenceDate]]
+      descriptionWithCalendarFormat: @"%Y-%m-%d %H:%M:%S.%F"];
+}
+
 static NSString * const TestCommonMode = @"TimerNestedCommonMode";
 static NSString * const TestNestedMode = @"TimerNestedNewMode";
 
@@ -58,8 +66,8 @@ static const NSTimeInterval TestTimeout = 5.0;
   now = [NSDate date];
   fireDate = [timer fireDate];
 
-  NSLog(@"  Current time: %@", now);
-  NSLog(@"  Timer fireDate: %@", fireDate);
+  NSLog(@"  Current time: %@", TS(now));
+  NSLog(@"  Timer fireDate: %@", TS(fireDate));
   NSLog(@"  Difference: %.6f",
     [fireDate timeIntervalSinceDate: now]);
 
@@ -97,8 +105,8 @@ static const NSTimeInterval TestTimeout = 5.0;
       fireDate = [timer fireDate];
 
       NSLog(@"  After nested loop:");
-      NSLog(@"  Current time: %@", now);
-      NSLog(@"  Timer fireDate: %@", fireDate);
+      NSLog(@"  Current time: %@", TS(now));
+      NSLog(@"  Timer fireDate: %@", TS(fireDate));
       NSLog(@"  Difference: %.6f",
         [fireDate timeIntervalSinceDate: now]);
     }
@@ -148,15 +156,15 @@ static const NSTimeInterval CadenceNestedDuration = 1.3;
   count++;
 
   NSLog(@"Cadence callback %u ENTER", count);
-  NSLog(@"  Current time: %@", now);
-  NSLog(@"  Timer fireDate: %@", [timer fireDate]);
+  NSLog(@"  Current time: %@", TS(now));
+  NSLog(@"  Timer fireDate: %@", TS([timer fireDate]));
 
   if (count == 1)
     {
       NSDate *endDate;
 
-      firstCallbackStart = [now retain];
-      firstScheduledDate = [[timer fireDate] retain];
+      firstCallbackStart = RETAIN(now);
+      firstScheduledDate = RETAIN([timer fireDate]);
 
       NSLog(@"  Entering nested default-mode run loop for %.1f seconds",
         CadenceNestedDuration);
@@ -171,19 +179,19 @@ static const NSTimeInterval CadenceNestedDuration = 1.3;
             beforeDate: endDate];
         }
 
-      firstCallbackEnd = [[NSDate date] retain];
+      firstCallbackEnd = RETAIN([NSDate date]);
 
       NSLog(@"  Nested run loop returned");
-      NSLog(@"  First callback completing at: %@", firstCallbackEnd);
+      NSLog(@"  First callback completing at: %@", TS(firstCallbackEnd));
     }
   else if (count == 2)
     {
-      secondCallbackStart = [now retain];
-      secondScheduledDate = [[timer fireDate] retain];
+      secondCallbackStart = RETAIN(now);
+      secondScheduledDate = RETAIN([timer fireDate]);
 
       NSLog(@"  Second callback after first callback returned");
-      NSLog(@"  Second callback time: %@", secondCallbackStart);
-      NSLog(@"  Second scheduled fire date: %@", secondScheduledDate);
+      NSLog(@"  Second callback time: %@", TS(secondCallbackStart));
+      NSLog(@"  Second scheduled fire date: %@", TS(secondScheduledDate));
 
       [timer invalidate];
       finished = YES;
@@ -198,11 +206,11 @@ static const NSTimeInterval CadenceNestedDuration = 1.3;
 
 - (void) dealloc
 {
-  [firstScheduledDate release];
-  [firstCallbackStart release];
-  [firstCallbackEnd release];
-  [secondScheduledDate release];
-  [secondCallbackStart release];
+  RELEASE(firstScheduledDate);
+  RELEASE(firstCallbackStart);
+  RELEASE(firstCallbackEnd);
+  RELEASE(secondScheduledDate);
+  RELEASE(secondCallbackStart);
   [super dealloc];
 }
 
@@ -334,6 +342,7 @@ testRepeatingTimerCadence(NSRunLoop *loop)
     userInfo: nil
     repeats: YES]);
 
+NSLog(@"Fire at %@", TS([timer fireDate]));
   /* Register only in the outer custom mode.
      The nested default-mode loop cannot dispatch this timer.
    */
@@ -350,7 +359,7 @@ testRepeatingTimerCadence(NSRunLoop *loop)
   PASS(target->finished,
     "second callback successfully terminates test")
 
-  PASS (target->firstScheduledDate != nil
+  PASS(target->firstScheduledDate != nil
     && target->secondScheduledDate != nil, "target dates were set")
   if (testPassed)
     {
@@ -363,8 +372,9 @@ testRepeatingTimerCadence(NSRunLoop *loop)
       difference = [target->secondScheduledDate
         timeIntervalSinceDate: expectedDate];
 
-      NSLog(@"  Expected second scheduled date: %@", expectedDate);
-      NSLog(@"  Actual second scheduled date: %@", target->secondScheduledDate);
+      NSLog(@"  Expected second scheduled date: %@", TS(expectedDate));
+      NSLog(@"  Actual second scheduled date: %@",
+	TS(target->secondScheduledDate));
       NSLog(@"  Scheduling difference: %.6f", difference);
 
 testHopeful = YES;
