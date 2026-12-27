@@ -400,9 +400,9 @@ NSScriptWhoseTests:
 	@interface NSObject (NSScriptingComparisonMethods)
 -------------------------------------------------------------
 NSSortDescriptor:
-	<NSSet.h>
+	NSSecureCoding conformance
 
-	- comparator
+	- allowEvaluation
 -------------------------------------------------------------
 NSSpellServer:
 	<NSTextCheckingResult.h>

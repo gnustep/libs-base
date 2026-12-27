@@ -113,6 +113,17 @@ GS_EXPORT_CLASS
          ascending: (BOOL)ascending
         comparator: (NSComparator)cmptr
   GS_NON_PORTABLE(sort using a function or selector);
+
+/** Returns the comparator block used to compare the properties of objects,
+ * or NULL if the receiver was not initialised with a comparator.
+ */
+#if GS_HAS_DECLARED_PROPERTIES
+@property (readonly) NSComparator comparator
+  GS_NON_PORTABLE(sort using a function or selector);
+#else
+- (NSComparator) comparator
+  GS_NON_PORTABLE(sort using a function or selector);
+#endif
 #endif
 
 /** Initialises the receiver for comparisons using the 'compare:' selector
