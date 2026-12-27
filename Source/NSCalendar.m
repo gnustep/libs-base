@@ -1132,6 +1132,11 @@ do \
 
 - (NSRange) minimumRangeofUnit: (NSCalendarUnit) unit
 {
+  return [self minimumRangeOfUnit: unit];
+}
+
+- (NSRange) minimumRangeOfUnit: (NSCalendarUnit) unit
+{
   NSRange result = NSMakeRange (0, 0);
 #if GS_USE_ICU == 1
   UCalendarDateFields dateField;
@@ -1383,6 +1388,95 @@ do \
 
   return NO;
 #endif
+}
+
+- (NSDate*) dateWithEra: (NSInteger)eraValue
+                   year: (NSInteger)yearValue
+                  month: (NSInteger)monthValue
+                    day: (NSInteger)dayValue
+                   hour: (NSInteger)hourValue
+                 minute: (NSInteger)minuteValue
+                 second: (NSInteger)secondValue
+             nanosecond: (NSInteger)nanosecondValue
+{
+  NSDateComponents	*comps = AUTORELEASE([NSDateComponents new]);
+
+  [comps setEra: eraValue];
+  [comps setYear: yearValue];
+  [comps setMonth: monthValue];
+  [comps setDay: dayValue];
+  [comps setHour: hourValue];
+  [comps setMinute: minuteValue];
+  [comps setSecond: secondValue];
+  [comps setNanosecond: nanosecondValue];
+  return [self dateFromComponents: comps];
+}
+
+- (NSDate*) dateWithEra: (NSInteger)eraValue
+      yearForWeekOfYear: (NSInteger)yearValue
+             weekOfYear: (NSInteger)weekValue
+                weekday: (NSInteger)weekdayValue
+                   hour: (NSInteger)hourValue
+                 minute: (NSInteger)minuteValue
+                 second: (NSInteger)secondValue
+             nanosecond: (NSInteger)nanosecondValue
+{
+  NSDateComponents	*comps = AUTORELEASE([NSDateComponents new]);
+
+  [comps setEra: eraValue];
+  [comps setYearForWeekOfYear: yearValue];
+  [comps setWeekOfYear: weekValue];
+  [comps setWeekday: weekdayValue];
+  [comps setHour: hourValue];
+  [comps setMinute: minuteValue];
+  [comps setSecond: secondValue];
+  [comps setNanosecond: nanosecondValue];
+  return [self dateFromComponents: comps];
+}
+
+- (NSDateComponents*) componentsInTimeZone: (NSTimeZone*)tz
+                                  fromDate: (NSDate*)date
+{
+  NSCalendar	*cal = AUTORELEASE([self copy]);
+
+  [cal setTimeZone: tz];
+  return [cal components: NSCalendarUnitEra | NSCalendarUnitYear
+    | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour
+    | NSCalendarUnitMinute | NSCalendarUnitSecond | NSCalendarUnitWeekday
+    | NSCalendarUnitWeekdayOrdinal | NSCalendarUnitQuarter
+    | NSCalendarUnitWeekOfMonth | NSCalendarUnitWeekOfYear
+    | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitNanosecond
+    | NSCalendarUnitCalendar | NSCalendarUnitTimeZone
+                fromDate: date];
+}
+
+- (NSDateComponents*) components: (NSCalendarUnit)unitFlags
+              fromDateComponents: (NSDateComponents*)startingDateComp
+                toDateComponents: (NSDateComponents*)resultDateComp
+                         options: (NSCalendarOptions)options
+{
+  NSDate	*from = [self dateFromComponents: startingDateComp];
+  NSDate	*to = [self dateFromComponents: resultDateComp];
+
+  if (from == nil || to == nil)
+    {
+      return nil;
+    }
+  return [self components: unitFlags
+                 fromDate: from
+                   toDate: to
+                  options: options];
+}
+
+- (NSDate*) dateByAddingUnit: (NSCalendarUnit)unit
+                       value: (NSInteger)value
+                      toDate: (NSDate*)date
+                     options: (NSCalendarOptions)options
+{
+  NSDateComponents	*comps = AUTORELEASE([NSDateComponents new]);
+
+  [comps setValue: value forComponent: unit];
+  return [self dateByAddingComponents: comps toDate: date options: options];
 }
 
 - (void) getEra: (NSInteger*)eraValuePointer
@@ -1802,10 +1896,12 @@ typedef struct {
     }
   if (my->tz != nil)
     {
-      calendar = AUTORELEASE([calendar copy]);
-      [calendar setTimeZone: my->tz];
+      found = [calendar componentsInTimeZone: my->tz fromDate: date];
     }
-  found = [calendar components: units fromDate: date];
+  else
+    {
+      found = [calendar components: units fromDate: date];
+    }
   for (u = 1; u <= units; u <<= 1)
     {
       if ((units & u) && [self valueForComponent: u] != NSDateComponentUndefined
