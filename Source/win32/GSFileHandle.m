@@ -2535,9 +2535,11 @@ isConsole(int descriptor)
 
 - (void) setAddr: (struct sockaddr *)sin
 {
+  NSString	*s;
+
   ASSIGN(address, GSPrivateSockaddrHost(sin));
-  ASSIGN(service, [NSString stringWithFormat: @"%d",
-    (int)GSPrivateSockaddrPort(sin)]);
+  s = [NSString stringWithFormat: @"%d", GSPrivateSockaddrPort(sin)];
+  ASSIGN(service, s);
   protocol = @"tcp";
 }
 
