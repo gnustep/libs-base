@@ -183,90 +183,6 @@ static NSString*	NotificationKey = @"NSFileHandleNotificationKey";
   return result;
 }
 
-static BOOL
-getAddr(NSString* name, NSString* svc, NSString* pcl, struct sockaddr_in *sin)
-{
-  const char		*proto = "tcp";
-  struct servent	*sp;
-
-  if (pcl)
-    {
-      proto = [pcl lossyCString];
-    }
-  memset(sin, '\0', sizeof(*sin));
-  sin->sin_family = AF_INET;
-
-  /*
-   *	If we were given a hostname, we use any address for that host.
-   *	Otherwise we expect the given name to be an address unless it is
-   *	a null (any address).
-   */
-  if (name)
-    {
-      NSHost*		host = [NSHost hostWithName: name];
-
-      if (host != nil)
-	{
-	  name = [host address];
-	}
-#ifndef	HAVE_INET_ATON
-      sin->sin_addr.s_addr = inet_addr([name lossyCString]);
-      if (sin->sin_addr.s_addr == INADDR_NONE)
-#else
-      if (inet_aton([name lossyCString], &sin->sin_addr) == 0)
-#endif
-	{
-	  return NO;
-	}
-    }
-  else
-    {
-      sin->sin_addr.s_addr = GSSwapHostI32ToBig(INADDR_ANY);
-    }
-  if (svc == nil)
-    {
-      sin->sin_port = 0;
-      return YES;
-    }
-  else if ((sp = getservbyname([svc lossyCString], proto)) == 0)
-    {
-      const char*     ptr = [svc lossyCString];
-      int             val = atoi(ptr);
-
-      while (isdigit(*ptr))
-	{
-	  ptr++;
-	}
-      if (*ptr == '\0' && val <= 0xffff)
-	{
-	  uint16_t       v = val;
-
-	  sin->sin_port = GSSwapHostI16ToBig(v);
-	  return YES;
-        }
-      else if (strcmp(ptr, "gdomap") == 0)
-	{
-	  uint16_t       v;
-#ifdef	GDOMAP_PORT_OVERRIDE
-	  v = GDOMAP_PORT_OVERRIDE;
-#else
-	  v = 538;	// IANA allocated port
-#endif
-	  sin->sin_port = GSSwapHostI16ToBig(v);
-	  return YES;
-	}
-      else
-	{
-	  return NO;
-	}
-    }
-  else
-    {
-      sin->sin_port = sp->s_port;
-      return YES;
-    }
-}
-
 + (id) allocWithZone: (NSZone*)z
 {
   return NSAllocateObject ([self class], 0, z);
@@ -717,8 +633,8 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
   static NSString	*dsocks = nil;
   static BOOL		beenHere = NO;
   SOCKET		net;
-  struct sockaddr_in	sin;
-  struct sockaddr_in	lsin;
+  struct sockaddr_storage	sin;
+  struct sockaddr_storage	lsin;
   NSString		*lhost = nil;
   NSString		*shost = nil;
   NSString		*sport = nil;
@@ -771,7 +687,8 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 	{
 	  p = nil;
 	}
-      if (getAddr(lhost, p, @"tcp", &lsin) == NO)
+      if (GSPrivateSockaddrSetup(lhost, 0, p, @"tcp",
+	  (struct sockaddr *)&lsin) == NO)
 	{
 	  NSLog(@"bad bind address specification");
 	  DESTROY(self);
@@ -818,7 +735,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
       p = @"tcp";
     }
 
-  if (getAddr(a, s, p, &sin) == NO)
+  if (GSPrivateSockaddrSetup(a, 0, s, p, (struct sockaddr *)&sin) == NO)
     {
       DESTROY(self);
       NSLog(@"bad address-service-protocol combination");
@@ -842,7 +759,8 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
     }
   if (shost != nil)
     {
-      if (getAddr(shost, sport, p, &sin) == NO)
+      if (GSPrivateSockaddrSetup(shost, 0, sport, p,
+	  (struct sockaddr *)&sin) == NO)
 	{
 	  NSLog(@"bad SOCKS host-port combination");
 	  DESTROY(self);
@@ -850,7 +768,7 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 	}
     }
 
-  if ((net = socket(AF_INET, SOCK_STREAM, PF_UNSPEC)) == INVALID_SOCKET)
+  if ((net = socket(sin.ss_family, SOCK_STREAM, PF_UNSPEC)) == INVALID_SOCKET)
     {
       NSLog(@"unable to create socket - %@", [NSError _last]);
       DESTROY(self);
@@ -864,10 +782,11 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 
   if (lhost != nil)
     {
-      if (bind(net, (struct sockaddr *)&lsin, sizeof(lsin)) == SOCKET_ERROR)
+      if (bind(net, (struct sockaddr *)&lsin,
+	  GSPrivateSockaddrLength((struct sockaddr *)&lsin)) == SOCKET_ERROR)
 	{
-	  NSLog(@"unable to bind to port %s:%d - %@", inet_ntoa(lsin.sin_addr),
-	    GSSwapBigI16ToHost(sin.sin_port), [NSError _last]);
+	  NSLog(@"unable to bind to port %@ - %@",
+	    GSPrivateSockaddrName((struct sockaddr *)&lsin), [NSError _last]);
 	  (void) closesocket(net);
 	  DESTROY(self);
 	  return nil;
@@ -881,13 +800,13 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 
       isSocket = YES;
       [self setNonBlocking: YES];
-      if (connect(net, (struct sockaddr*)&sin, sizeof(sin)) == SOCKET_ERROR)
+      if (connect(net, (struct sockaddr*)&sin,
+	  GSPrivateSockaddrLength((struct sockaddr*)&sin)) == SOCKET_ERROR)
 	{
 	  if (WSAGetLastError() != WSAEWOULDBLOCK)
 	    {
-	      NSLog(@"unable to make connection to %s:%d - %@",
-		inet_ntoa(sin.sin_addr),
-		GSSwapBigI16ToHost(sin.sin_port), [NSError _last]);
+	      NSLog(@"unable to make connection to %@ - %@",
+		GSPrivateSockaddrName((struct sockaddr *)&sin), [NSError _last]);
 	      DESTROY(self);
 	      return nil;
 	    }
@@ -939,17 +858,17 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
   int		status = 1;
 #endif
   SOCKET	net;
-  struct sockaddr_in	sin;
+  struct sockaddr_storage	sin;
   int		size = sizeof(sin);
 
-  if (getAddr(a, s, p, &sin) == NO)
+  if (GSPrivateSockaddrSetup(a, 0, s, p, (struct sockaddr *)&sin) == NO)
     {
       DESTROY(self);
       NSLog(@"bad address-service-protocol combination");
       return  nil;
     }
 
-  if ((net = socket(AF_INET, SOCK_STREAM, PF_UNSPEC)) == INVALID_SOCKET)
+  if ((net = socket(sin.ss_family, SOCK_STREAM, PF_UNSPEC)) == INVALID_SOCKET)
     {
       NSLog(@"unable to create socket - %@", [NSError _last]);
       DESTROY(self);
@@ -966,10 +885,11 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
   setsockopt(net, SOL_SOCKET, SO_REUSEADDR, (char *)&status, sizeof(status));
 #endif
 
-  if (bind(net, (struct sockaddr *)&sin, sizeof(sin)) == SOCKET_ERROR)
+  if (bind(net, (struct sockaddr *)&sin,
+      GSPrivateSockaddrLength((struct sockaddr *)&sin)) == SOCKET_ERROR)
     {
-      NSLog(@"unable to bind to port %s:%d - %@", inet_ntoa(sin.sin_addr),
-	GSSwapBigI16ToHost(sin.sin_port), [NSError _last]);
+      NSLog(@"unable to bind to port %@ - %@",
+	GSPrivateSockaddrName((struct sockaddr *)&sin), [NSError _last]);
       (void) closesocket(net);
       DESTROY(self);
       return nil;
@@ -2213,7 +2133,7 @@ isConsole(int descriptor)
   operation = [readInfo objectForKey: NotificationKey];
   if (operation == NSFileHandleConnectionAcceptedNotification)
     {
-      struct sockaddr_in	buf;
+      struct sockaddr_storage	buf;
       SOCKET		        desc;
       int			blen = sizeof(buf);
 
@@ -2231,7 +2151,7 @@ isConsole(int descriptor)
       else
 	{ // Accept attempt completed.
 	  GSFileHandle		*h;
-	  struct sockaddr_in	sin;
+	  struct sockaddr_storage	sin;
 	  int			size = sizeof(sin);
 	  int			status;
 
@@ -2615,12 +2535,9 @@ isConsole(int descriptor)
 
 - (void) setAddr: (struct sockaddr *)sin
 {
-  struct sockaddr_in *s = (struct sockaddr_in *)sin;
-
-  address = [[NSString alloc] initWithUTF8String:
-    (char*)inet_ntoa(s->sin_addr)];
-  service = [[NSString alloc] initWithFormat: @"%d",
-    (int)GSSwapBigI16ToHost(s->sin_port)];
+  ASSIGN(address, GSPrivateSockaddrHost(sin));
+  ASSIGN(service, [NSString stringWithFormat: @"%d",
+    (int)GSPrivateSockaddrPort(sin)]);
   protocol = @"tcp";
 }
 
@@ -2714,7 +2631,7 @@ isConsole(int descriptor)
 - (NSString*) socketLocalAddress
 {
   NSString	*str = nil;
-  struct sockaddr_in sin;
+  struct sockaddr_storage sin;
   int	size = sizeof(sin);
 
   if (getsockname((SOCKET)_get_osfhandle(descriptor),
@@ -2724,7 +2641,7 @@ isConsole(int descriptor)
     }
   else
     {
-      str = [NSString stringWithUTF8String: (char*)inet_ntoa(sin.sin_addr)];
+      str = GSPrivateSockaddrHost((struct sockaddr*)&sin);
     }
   return str;
 }
@@ -2732,7 +2649,7 @@ isConsole(int descriptor)
 - (NSString*) socketLocalService
 {
   NSString	*str = nil;
-  struct sockaddr_in sin;
+  struct sockaddr_storage sin;
   int	size = sizeof(sin);
 
   if (getsockname((SOCKET)_get_osfhandle(descriptor),
@@ -2743,7 +2660,7 @@ isConsole(int descriptor)
   else
     {
       str = [NSString stringWithFormat: @"%d",
-	(int)GSSwapBigI16ToHost(sin.sin_port)];
+	(int)GSPrivateSockaddrPort((struct sockaddr*)&sin)];
     }
   return str;
 }

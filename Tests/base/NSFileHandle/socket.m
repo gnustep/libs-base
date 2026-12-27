@@ -25,10 +25,12 @@
 #import "Testing.h"
 #import "ObjectTesting.h"
 #import <Foundation/Foundation.h>
-/* The POSIX socket headers used by the IPv6 test below are not available on
- * Windows (the win32 GSFileHandle implementation is IPv4-only anyway), so
- * they are only included on other platforms. */
-#ifndef _WIN32
+/* The IPv6 test below probes raw sockets, so it needs the platform socket
+ * headers.  Windows uses the winsock2 API instead of the POSIX one. */
+#ifdef _WIN32
+#import <winsock2.h>
+#import <WS2tcpip.h>
+#else
 #import <sys/socket.h>
 #import <unistd.h>
 #endif
@@ -108,15 +110,20 @@ int main()
      This test would crash with a stack buffer overflow before the
      sockaddr_storage fix, since GSPrivateSockaddrSetup writes a 28-byte
      sockaddr_in6 into a 16-byte struct sockaddr buffer.
-     Skip on systems without IPv6 support.  On Windows the GSFileHandle
-     implementation (Source/win32/GSFileHandle.m) is IPv4-only and does not
-     use GSPrivateSockaddrSetup, so the test is skipped entirely there. */
-#ifndef _WIN32
+     Skip on systems where the kernel has no IPv6 support (the raw socket
+     probe below fails there). */
   {
+#ifdef _WIN32
+    SOCKET v6sock = socket(AF_INET6, SOCK_STREAM, 0);
+    BOOL hasIPv6 = (v6sock != INVALID_SOCKET);
+    if (hasIPv6)
+      closesocket(v6sock);
+#else
     int v6sock = socket(AF_INET6, SOCK_STREAM, 0);
     BOOL hasIPv6 = (v6sock >= 0);
-    if (v6sock >= 0)
+    if (hasIPv6)
       close(v6sock);
+#endif
 
     if (hasIPv6)
       {
@@ -151,7 +158,6 @@ int main()
              "NSFileHandle -writeData:/-availableData match with IPv6 socket");
       }
   }
-#endif
 
   LEAVE_POOL
   return 0;
