@@ -59,7 +59,18 @@ GS_EXPORT_CLASS
   void	*_internal;
 }
 
-/** Returns YES if any objects in the heap matches obj using the -isEqual: method.
+/** Given a sorted C array of objects, efficiently add the array contents to
+ * the minheap without retaining them.
+ */
+- (BOOL) addSortedObjects: (id *)objects count: (size_t)count;
+
+/** Given a sorted array of objects, efficiently add the array contents to
+ * the minheap.  Each added object is retained by the minheap.
+ */
+- (BOOL) addSortedObjectsFromArray: (NSArray *)objects;
+
+/** Returns YES if any objects in the heap matches obj using the
+ * -isEqual: method.
  */
 - (BOOL) containsObject: (id)obj;
 
@@ -129,9 +140,10 @@ GS_EXPORT_CLASS
  */
 - (void) removeObjectIdenticalTo: (id)obj;
 
-/** If obj (as determined by pointer equality) is present in the heap, removes duplicates
- * and are-establishes obj at its correct location on the heap.  Use this if obj is mutable
- * and has changed its value in the comparator ordering. <br />
+/** If obj (as determined by pointer equality) is present in the heap,
+ * removes duplicates and re-establishes obj at its correct location
+ * on the heap.  Use this if obj is mutable and has changed its value
+ * in the comparator ordering. <br />
  * Returns obj if it was present, nil otherwise.
  */
 - (id) repositionObject: (id)obj;

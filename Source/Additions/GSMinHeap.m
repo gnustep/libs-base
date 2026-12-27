@@ -24,6 +24,8 @@
 
 #import "common.h"
 
+#import "GSPrivate.h"
+
 #import	"GNUstepBase/GSMinHeap.h"
 
 typedef struct {
@@ -39,6 +41,71 @@ static NSComparisonResult
 GSMinHeapDefaultComparator(id a, id b)
 {         
   return [a compare: b];
+}
+
+
+static BOOL
+heap_reserve(MinHeapInternal *h, size_t needed)
+{
+  size_t	want;
+  id 		*tmp;
+
+  if (needed <= h->capacity)
+    {
+      return YES;
+    }
+
+  if (needed > SIZE_MAX / sizeof(id))
+    {
+      return NO;
+    }
+
+  want = h->capacity;
+
+  while (want < needed)
+    {
+      size_t next;
+
+      if (want > SIZE_MAX / 2)
+        {
+          want = needed;
+          break;
+        }
+
+      if (want > 1024 * 16)
+        {
+          next = want * 3 / 2;
+        }
+      else
+        {
+          next = want * 2;
+        }
+
+      if (next <= want)
+        {
+          want = needed;
+          break;
+        }
+
+      want = next;
+    }
+
+  if (want > SIZE_MAX / sizeof(id))
+    {
+      want = needed;
+    }
+
+  tmp = NSZoneRealloc(NSDefaultMallocZone(), h->data, sizeof(id) * want);
+
+  if (NULL == tmp)
+    {
+      return NO;
+    }
+
+  h->data = tmp;
+  h->capacity = want;
+
+  return YES;
 }
 
 static BOOL
@@ -209,8 +276,8 @@ heap_remove(MinHeapInternal *h, size_t index)
               right = left + 1;
               child = left;
 
-              if (right < h->size
-                && h->compare(h->data[right], h->data[left]) == NSOrderedAscending)
+              if (right < h->size && h->compare(h->data[right], h->data[left])
+		== NSOrderedAscending)
                 {
                   child = right;
                 }
@@ -230,7 +297,149 @@ heap_remove(MinHeapInternal *h, size_t index)
   return result;
 }
 
+
+static void
+heap_heapify(MinHeapInternal *h)
+{
+  size_t	i;
+
+  if (h->size < 2)
+    {
+      return;
+    }
+
+  /* Start at the last parent and work towards the root. */
+  i = h->size / 2;
+
+  while (i > 0)
+    {
+      id	value;
+      size_t	index;
+
+      index = --i;
+      value = h->data[index];
+
+      while (1)
+        {
+          size_t left = (index << 1) + 1;
+          size_t right;
+          size_t child;
+
+          if (left >= h->size)
+            {
+              break;
+            }
+
+          right = left + 1;
+          child = left;
+
+          if (right < h->size
+            && h->compare(h->data[right], h->data[left])
+              == NSOrderedAscending)
+            {
+              child = right;
+            }
+
+          if (h->compare(h->data[child], value)
+            != NSOrderedAscending)
+            {
+              break;
+            }
+
+          h->data[index] = h->data[child];
+          index = child;
+        }
+
+      h->data[index] = value;
+    }
+}
+
+static BOOL
+heap_sorted(MinHeapInternal *h, id *values, size_t count)
+{
+  size_t	oldSize;
+  size_t	i;
+
+  if (0 == count)
+    {
+      return YES;
+    }
+  if (1 == count)
+    {
+      return heap_push(h, values[0]);
+    }
+
+  oldSize = h->size;
+  if (count > SIZE_MAX - oldSize)
+    {
+      return NO;
+    }
+
+  if (NO == heap_reserve(h, oldSize + count))
+    {
+      return NO;
+    }
+
+  for (i = 0; i < count; i++)
+    {
+      h->data[oldSize + i] = values[i];
+    }
+
+  h->size = oldSize + count;
+
+  /* A sorted array is already a valid min-heap.
+   * An empty heap therefore requires no heapification.
+   */
+  if (oldSize == 0)
+    {
+      return YES;
+    }
+
+  /* Check whether the appended elements already satisfy
+   * the heap property.
+   * Since the incoming array is sorted, relationships
+   * between two appended elements are automatically valid.
+   */
+  for (i = oldSize; i < h->size; i++)
+    {
+      size_t parent = (i - 1) / 2;
+
+      if (h->compare(h->data[parent], h->data[i])
+        == NSOrderedDescending)
+        {
+          heap_heapify(h);
+          break;
+        }
+    }
+
+  return YES;
+}
+
 @implementation	GSMinHeap
+
+- (BOOL) addSortedObjects: (id *)objects count: (size_t)count
+{
+  return heap_sorted(internal, objects, count);
+}
+
+- (BOOL) addSortedObjectsFromArray: (NSArray *)objects
+{
+  size_t	count = (size_t)[objects count];
+  BOOL		result;
+  GS_BEGINITEMBUF(items, count, NSObject*) 
+
+  [objects getObjects: items];
+  result = heap_sorted(internal, items, count);
+  if (result)
+    {
+      while (count-- > 0)
+	{
+	  RETAIN(items[count]);
+	}
+    }
+  GS_ENDITEMBUF();
+  return result;
+}
 
 - (BOOL) containsObject: (id)obj
 {
