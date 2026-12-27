@@ -106,6 +106,11 @@ static BOOL     initialized = NO;
   return _ascending;
 }
 
+- (NSComparator) comparator
+{
+  return _comparator;
+}
+
 - (NSComparisonResult) compareObject: (id) object1 toObject: (id) object2
 {
   NSComparisonResult result;
@@ -291,6 +296,10 @@ static BOOL     initialized = NO;
     {
       return NO;
     }
+  if (((NSSortDescriptor*)other)->_comparator != _comparator)
+    {
+      return NO;
+    }
   return [((NSSortDescriptor*)other)->_key isEqualToString: _key];
 }
 
@@ -301,6 +310,14 @@ static BOOL     initialized = NO;
 
 - (id) reversedSortDescriptor
 {
+  if (_comparator != NULL)
+    {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+      return AUTORELEASE([[NSSortDescriptor alloc]
+	initWithKey: _key ascending: !_ascending comparator: _comparator]);
+#pragma GCC diagnostic pop
+    }
   return AUTORELEASE([[NSSortDescriptor alloc]
     initWithKey: _key ascending: !_ascending selector: _selector]);
 }
