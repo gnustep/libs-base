@@ -81,6 +81,10 @@ GS_EXPORT_CLASS
 
 + (NSArray *) filePresenters;
 
++ (void) addFilePresenter: (id<NSFilePresenter>)presenter;
+
++ (void) removeFilePresenter: (id<NSFilePresenter>)presenter;
+
 - (NSString *) purposeIdentifier;
 
 - (void) setPurposeIdentifier: (NSString *)ident;  // copy
