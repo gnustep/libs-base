@@ -87,7 +87,7 @@ GS_EXPORT id objc_storeWeak(id *addr, id obj);
  * NB The atomic forms are (non-atomic-form | 0x300), so 0x300 can be used
  * as a marker for the atomic version.
  */
-typedef enum uintptr_t {
+typedef enum objc_AssociationPolicy {
 
   /** Simple pointer assignment creating an unsafe unretained reference.
    */
