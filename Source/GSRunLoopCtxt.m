@@ -235,7 +235,6 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 - (void) dealloc
 {
   RELEASE(mode);
-  RELEASE(timerHeap);
   GSIArrayEmpty(watchers);
   NSZoneFree(watchers->zone, (void*)watchers);
   DEALLOC
@@ -248,8 +247,6 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 
       mode = [theMode copy];
       loop = l;
-      timerHeap = [[GSMinHeap allocWithZone: z]
-	initWithCapacity: 100 andComparator: NULL];
       watchers = NSZoneMalloc(z, sizeof(GSIArray_t));
       GSIArrayInitWithZoneAndCapacity(watchers, z, 8);
     }

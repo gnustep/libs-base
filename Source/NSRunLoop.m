@@ -139,6 +139,9 @@ void * GSPrivateDispatchHandle()
 NSRunLoopMode const NSDefaultRunLoopMode = @"NSDefaultRunLoopMode";
 NSRunLoopMode const NSRunLoopCommonModes = @"NSRunLoopCommonModes";
 
+//static uint64_t		DefaultRunLoopModeBit = 1;
+static uint64_t		RunLoopCommonModesBit = 2;
+
 static NSDate		*theFuture = nil;
 static GSRLEvents	sharedEvents;	// shared between all run loops
 
@@ -548,7 +551,8 @@ contextForMode(GSRLInternal *loop, NSString *mode)
 /* Function to handle starting running in a (possibly new) mode.
  * Raises an exception if the supplied mode is not valid or if the
  * loop is started in the wrong thread.
- * Must be matched by a call to runRestore().
+ * Must be matched by a call to runRestore() unless it fails (raising
+ * an exception or returnning nil) in which case it musyt not.
  */
 static GSRunLoopCtxt*
 runStart(GSRLInternal *loop, NSString *mode)
@@ -580,19 +584,37 @@ runStart(GSRLInternal *loop, NSString *mode)
   context = contextForMode(loop, mode);
   if ([context runnable])
     {
-      loop->savedContext = loop->savedContext;
-      loop->currentContext = context;
-      if (nil == loop->currentThread)
+      if (context != loop->currentContext)
 	{
-	  loop->currentThread = thread;
-  	  loop->threadInfo = GSRunLoopInfoForThread(thread);
-	  loop->isMainThread = [thread isMainThread];
-#if	GS_USE_LIBDISPATCH_RUNLOOP
-	  if (loop->isMainThread)
+	  size_t	count;
+
+	  loop->savedContext = loop->currentContext;
+	  loop->currentContext = context;
+	  if ((count = GSIArrayCount(&loop->timersUnused)) > 0)
 	    {
-	      loop->dispatchHandle = GSPrivateDispatchHandle();
+	      id	*items = (id*)loop->timersUnused.ptr;
+
+	      /* When we change modes, we must take any timers which were
+	       * unused by the old mode and replace them in the pending
+	       * heap so that the new mode will check them.
+	       */
+	      if ([loop->timersPending addSortedObjects: items count: count])
+		{
+		  loop->timersUnused.count = 0;
+		}
 	    }
+	  if (nil == loop->currentThread)
+	    {
+	      loop->currentThread = thread;
+	      loop->threadInfo = GSRunLoopInfoForThread(thread);
+	      loop->isMainThread = [thread isMainThread];
+#if	GS_USE_LIBDISPATCH_RUNLOOP
+	      if (loop->isMainThread)
+		{
+		  loop->dispatchHandle = GSPrivateDispatchHandle();
+		}
 #endif
+	    }
 	}
     }
   else
@@ -908,6 +930,14 @@ runRestore(GSRLInternal *loop)
       myvars->commonModeMask |= UINT64_C(1);
       // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
       contextForMode(myvars, NSRunLoopCommonModes);
+
+      /* Initialise the lock and data structuresfor holding timers.
+       */
+      GS_MUTEX_INIT(myvars->timersLock);
+      myvars->timersPending = [[GSMinHeap allocWithZone: z]
+        initWithCapacity: 100 andComparator: NULL];
+      GSIArrayInitWithZoneAndCapacity(&myvars->timersUnused, z, 8);
+
     }
   return self;
 }
@@ -1284,6 +1314,8 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   RELEASE(_timedPerformers);
   if (myvars)
     {
+      DESTROY(myvars->timersPending);
+      GSIArrayEmpty(&myvars->timersUnused);
       if (myvars->contextMap != 0)
 	{
 	  NSFreeMapTable(myvars->contextMap);
@@ -1319,10 +1351,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 {
   const void	*loop = (const void*)self;
   GSRunLoopCtxt	*context;
-  GSMinHeap	*timerHeap;
   uint64_t	modeBit;
-  NSTimer	*t;
-  unsigned      i;
 
   if ([timer isKindOfClass: [NSTimer class]] == NO
     || [timer isProxy] == YES)
@@ -1352,35 +1381,40 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 
   modeBit = (UINT64_C(1) << context->modeIndex);
 
-  if ((timer->_modeMask & modeBit) != 0)
-    {
-      return;	// Already present in this mode
-    }
-
-  timerHeap = context->timerHeap;
-
-  /* In case the loop is not being run in this mode, but timers are being
-   * added here and invalidated in another mode, remove old invalid timers.
+  /* We only add the timer if it is not already present in this mode.
    */
-  while ((t = [timerHeap peek]) != nil && timerInvalidated(t))
+  if (0 == (timer->_modeMask & modeBit))
     {
-      [timerHeap drop];
-    }
+      unsigned	i;
 
-  /* Timers can be scheduled in more than one mode, and if a timer fires
-   * and repeats it will have updated its fire date.  That will leave it
-   * incorrectly positioned in the min heap in other modes.  To handle
-   * that we must track whether it is scheduled in more than one mode to
-   * know if we need to check other modes for repositionng.
-   */
-  timer->_modeMask |= modeBit;
-  [timerHeap push: timer];
-  i = [timerHeap count];
-  if (i % 1000 == 0 && i > context->maxTimers)
-    {
-      context->maxTimers = i;
-      NSLog(@"WARNING ... there are %u timers scheduled in mode %@ of %@",
-	i, mode, self);
+      GS_MUTEX_LOCK(myvars->timersLock);
+
+      /* If the timer is not yet scheduled, add it to the pending heap.
+       * Otherwise it will already be there (or be in the unused array).
+       */
+      if (0 == timer->_modeMask)
+	{
+	  [myvars->timersPending push: timer];
+	}
+      timer->_modeMask |= modeBit;
+
+      /* Having added the timer, see if we have such a large number of
+       * timers that we should generate a warning message.
+       */
+      i = [myvars->timersPending count] + GSIArrayCount(&myvars->timersUnused);
+      if (i % 1000 == 0 && i > myvars->timersMax)
+	{
+	  myvars->timersMax = i;
+	}
+      else
+	{
+	  i = 0;	// No warning required
+	}
+      GS_MUTEX_UNLOCK(myvars->timersLock);
+      if (i > 0)
+	{
+	  NSLog(@"WARNING ... there are %u timers scheduled in %@", i, self);
+	}
     }
 }
 
@@ -1416,13 +1450,6 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
       ti = (now - base);
       if (ti <= increment)
 	{
-	  if (ti < 0.0)
-	    {
-	      /* The fire date is in the future, so it must have been
-	       * reset while firing and we should start from that.
-	       */
-	      return YES;
-	    }
 	  ti = increment;
 	}
       else
@@ -1436,12 +1463,42 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
   return YES;
 }
 
+/* Must only be called inside locked region since another thread may alter
+ * the pending timers heap.
+ * This scans for a timer in the mode matching the bits argument.
+ * Invalidated timers are simply removed from the heap, while timers
+ * not matching the mode bits are transferred to the 'unused' array.
+ * The returned timer is not removed from the heap.
+ */
+static NSTimer *
+firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
+{
+  NSTimer	*timer = [loop->timersPending peek];
+
+  while (timer != nil)
+    {
+      if (timerInvalidated(timer))
+	{
+	  timer = [loop->timersPending next];
+	  continue;
+	}
+      if ((timer->_modeMask & bits) == 0)
+	{
+	  timer = [loop->timersPending popRetained];
+	  GSIArrayAddItemNoRetain(&loop->timersUnused, (GSIArrayItem)(id)timer);
+	  timer = [loop->timersPending peek];
+	  continue;
+	}
+      return timer;
+    }
+  return nil;
+}
+
 - (NSDate*) _limitDateForContext: (GSRunLoopCtxt *)context
 {
   CREATE_AUTORELEASE_POOL(arp);
   NSDate		*when = nil;
-  uint64_t		contextModeMask = ~(UINT64_C(1)<<context->modeIndex);
-  GSMinHeap		*timerHeap;
+  uint64_t		bits = (UINT64_C(1) << context->modeIndex);
   NSTimeInterval	now;
   NSDate                *earliest;
   NSDate		*d;
@@ -1458,87 +1515,72 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
    */
   now = GSPrivateTimeNow();
 
+  /* Set up bit to match timers we are interested in.
+   */
+  if ((bits & myvars->commonModeMask) == bits)
+    {
+      bits |= RunLoopCommonModesBit;
+    }
+
   /* Fire the oldest/first valid timer whose fire date has passed
    * and fire it.
    */
-  timerHeap = context->timerHeap;
-  timer = [timerHeap peek];
+  GS_MUTEX_LOCK(myvars->timersLock);
+  timer = firstMatchingTimer(myvars, bits);
   while (timer != nil)
     {
-      if (timerInvalidated(timer))
+      d = timerDate(timer);
+      ti = [d timeIntervalSinceReferenceDate];
+      if (ti > now)
 	{
-	  timer = [timerHeap next];
-	}
-      else
-	{
-	  d = timerDate(timer);
-	  ti = [d timeIntervalSinceReferenceDate];
-	  if (ti < now)
-	    {
-	      int		modeIndex;
-	      uint64_t		mask;
-	      uint64_t		save;
-	      GSRunLoopCtxt	*c;
-
-	      timer = [timerHeap popRetained];
-	      mask = timer->_modeMask;
-	      mask &= contextModeMask;
-	      save = mask;
-	      while (mask)
-		{
-		  modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
-		  c = myvars->contexts[modeIndex];
-		  [c->timerHeap removeObjectIdenticalTo: timer];
-		}
-	      [timer fire];
-	      GSPrivateNotifyASAP(context->mode);
-	      IF_NO_ARC([arp emptyPool];)
-	      now = GSPrivateTimeNow();
-	      if (updateTimer(timer, d, now) == YES)
-		{
-		  /* Updated ... replace in heap.
-		   */
-		  [timerHeap push: timer];
-		  mask = timer->_modeMask;
-		  mask &= contextModeMask;
-		  while (mask)
-		    {
-		      modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
-		      c = myvars->contexts[modeIndex];
-		      if ((save & (1<<modeIndex)) == 0)
-			{
-			  /* This mode is not in the saved set, so the timer
-			   * must have been added to it while firing.  We need
-			   * to remove and re-add with the correct fire date.
-			   */
-			  [c->timerHeap removeObjectIdenticalTo: timer];
-			}
-		      [c->timerHeap push: timer];
-		    }
-		}
-	      RELEASE(timer);
-	    }
+	  /* Timer date is in the future: we can't fire it.
+	   */
 	  break;
 	}
+
+      /* Remove timer before firing so we will not fire it in any
+       * nested loop iteration during firing.
+       */
+      timer = [myvars->timersPending popRetained];
+      GS_MUTEX_UNLOCK(myvars->timersLock);
+
+      [timer fire];
+      GSPrivateNotifyASAP(context->mode);
+      IF_NO_ARC([arp emptyPool];)
+
+      GS_MUTEX_LOCK(myvars->timersLock);
+      if (0 == (bits & RunLoopCommonModesBit))
+	{
+	  /* It's possible that firing the timer could have changed the 
+	   * common modes of the loop so that our current mode has become
+	   * one of the common modes.  Recheck to be sure.
+	   */
+	  if ((bits & myvars->commonModeMask) == bits)
+	    {
+	      bits |= RunLoopCommonModesBit;
+	    }
+	}
+
+      now = GSPrivateTimeNow();
+      if (updateTimer(timer, d, now))
+	{
+	  /* Updated ... replace in heap.
+	   */
+	  [myvars->timersPending push: timer];
+	}
+      RELEASE(timer);
+
+      /* Find the next timer usable in this mode.
+       */
+      timer = firstMatchingTimer(myvars, bits);
+      break;
     }
+  GS_MUTEX_UNLOCK(myvars->timersLock);
 
   /* Now, find the earliest remaining timer date while removing
    * any invalidated timers.
    */
-  earliest = nil;
-  timer = [timerHeap peek];
-  while (timer != nil)
-    {
-      if (timerInvalidated(timer))
-	{
-	  timer = [timerHeap next];
-	}
-      else
-	{
-	  earliest = timerDate(timer);
-	  break;
-	}
-    }
+  earliest = (timer ? timerDate(timer) : nil);
 
   DESTROY(arp);
 
@@ -1863,21 +1905,13 @@ updateTimer(NSTimer *t, NSDate *d, NSTimeInterval now)
 {
   NSRunLoop	*loop = GSRunLoopInfoForThread(nil)->loop;
   GSRLInternal	*vars;
-  uint64_t	mask;
 
   if (nil == loop || (const void*)loop != timer->_loop)
     {
       return;
     }
   vars = (GSRLInternal*)loop->_internal;
-  mask = timer->_modeMask;
-  while (mask)
-    {
-      int		modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
-      GSRunLoopCtxt	*c = vars->contexts[modeIndex];
-
-      [c->timerHeap repositionObject: timer];
-    }
+  [vars->timersPending repositionObject: timer];
 }
 @end
 

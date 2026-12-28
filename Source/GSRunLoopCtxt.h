@@ -108,6 +108,12 @@ typedef struct {
   GSRunLoopThreadInfo   *threadInfo;		/* Not retained */
   GSRunLoopCtxt         *currentContext;        /* Not retained */
   GSRunLoopCtxt         *savedContext;          /* Not retained */
+
+  gs_mutex_t		timersLock;		/* Protect timers in loop */
+  GSMinHeap		*timersPending;		/* Heap of timers to check */
+  GSIArray_t		timersUnused;		/* Timers already checked */
+  unsigned		timersMax;		/* Number of timers scheduled */
+
 } GSRLInternal;
 
 
@@ -126,13 +132,11 @@ typedef struct {
   NSString		*mode;		/** The mode for this context.	*/
   unsigned		modeIndex;	/** Index of mode within loop.	*/
   GSIArray		watchers;	/** The watchers in this mode.	*/
-  GSMinHeap		*timerHeap;     /** The timers in this mode.	*/
   GSIArray		performers;	/** The actions in this mode.	*/
   GSIMapTable		portMap;	/** Handle to port in watchers. */
   GSIMapTable		oldPortMap;	/** Handle to port in watchers. */
   unsigned		maxPerformers;
   unsigned		maxWatchers;
-  unsigned		maxTimers;
 #ifdef  HAVE_POLL_F
   struct pollInfo {
     struct pollfd 	*pollfds;

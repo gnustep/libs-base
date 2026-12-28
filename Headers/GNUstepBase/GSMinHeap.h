@@ -60,12 +60,17 @@ GS_EXPORT_CLASS
 }
 
 /** Given a sorted C array of objects, efficiently add the array contents to
- * the minheap without retaining them.
+ * the minheap without retaining them. The heap takes ownership of the objects
+ * and will release them when they are removed or the heap is deallocated.
+ * The sort order of the array must use the same comparator as the heap and
+ * lowest ordered objects must be first in the array.
  */
 - (BOOL) addSortedObjects: (id *)objects count: (size_t)count;
 
 /** Given a sorted array of objects, efficiently add the array contents to
  * the minheap.  Each added object is retained by the minheap.
+ * The sort order of the array must use the same comparator as the heap and
+ * lowest ordered objects must be first in the array.
  */
 - (BOOL) addSortedObjectsFromArray: (NSArray *)objects;
 
