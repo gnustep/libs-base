@@ -1906,24 +1906,21 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 }
 
 /* Called when the fire date of a scheduled timer changes, to move the
- * timer to its new position in the heap of each mode it is scheduled in.
- * Run loops are not thread-safe, so this only acts on the run loop of the
- * current thread; this also avoids using the timer's (unretained) loop
- * pointer, which may be stale.
+ * timer to its new position in the heap (if it is present in the heap).
+ * Under normal operation this is not needed/used since timers are
+ * temporarily removed while firing and replace in the heap afterwards.
  */
 + (void) _repositionTimer: (NSTimer*)timer
 {
-  NSRunLoop	*loop = GSRunLoopInfoForThread(nil)->loop;
-  GSRLInternal	*vars;
-
-  if (nil == loop || (const void*)loop != timer->_loop)
+  if (timer && NO == timerInvalidated(timer) && timer->_loop)
     {
-      return;
+      GSRLInternal	*vars;
+
+      vars = (GSRLInternal*)((NSRunLoop*)timer->_loop)->_internal;
+      GS_MUTEX_LOCK(vars->timersLock);
+      [vars->timersPending repositionObject: timer];
+      GS_MUTEX_UNLOCK(vars->timersLock);
     }
-  vars = (GSRLInternal*)loop->_internal;
-  GS_MUTEX_LOCK(vars->timersLock);
-  [vars->timersPending repositionObject: timer];
-  GS_MUTEX_UNLOCK(vars->timersLock);
 }
 @end
 
