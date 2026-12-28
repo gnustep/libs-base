@@ -130,7 +130,7 @@ GSPrivateEventSignal(GSRLEvents *events,
   if (debug)
     {
       NSLog(@"signal %@ with %"PRIdPTR"%@",
-	[NSRunLoop nameOfEventType: type], handle,
+	[NSRunLoop nameOfEventType: type], (NSInteger)handle,
 	(added ? @"" : @" (repeat)"));
     }
   return added;
@@ -388,8 +388,8 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 		{
 		  NSLog(@"firing %@ with %"PRIdPTR" and %"PRIdPTR" in %@ to %@",
 		    [NSRunLoop nameOfEventType: watcher->type],
-		    watcher->data, signalledValue, ctxt->mode,
-		    watcher->receiver);
+		    (NSInteger)watcher->data, (NSInteger)signalledValue,
+		    ctxt->mode, watcher->receiver);
 		}
 	      if (ET_RPORT == watcher->type)
 		{
@@ -458,14 +458,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   NSInteger	*port_fd_array = port_fd_buffer;
   GSIMapVal	value;
 
-  [port getFds: port_fd_array count: &port_fd_count];
+  [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
   while (port_fd_count > port_fd_size)
     {
       if (port_fd_array != port_fd_buffer) free(port_fd_array);
       port_fd_size = port_fd_count;
       port_fd_count = port_fd_size;
       port_fd_array = malloc(sizeof(NSInteger)*port_fd_size);
-      [port getFds: port_fd_array count: &port_fd_count];
+      [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
     }
   if (debug) NSLog(
     @"listening to %"PRIdPTR" port handles\n", port_fd_count);
