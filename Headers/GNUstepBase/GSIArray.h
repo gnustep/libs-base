@@ -470,6 +470,15 @@ GSIArrayInsertionPosition(GSIArray array, GSIArrayItem item,
   return index;
 }
 
+GS_STATIC_INLINE GSIArrayItem
+GSIArrayLastItem(GSIArray array)
+{
+#ifdef	GSI_ARRAY_CHECKS
+  NSCAssert(array->count, NSInvalidArgumentException);
+#endif
+  return array->ptr[array->count-1];
+}
+
 #ifdef	GSI_ARRAY_CHECKS
 GS_STATIC_INLINE void
 GSIArrayCheckSort(GSIArray array, 
@@ -488,19 +497,27 @@ GSIArrayCheckSort(GSIArray array,
 #endif
 
 /** Inserts an item into a sorted array at the correct position to maintain
- * equal items in insertion order.
+ * equal items in insertion order.  Uses a fast path if the array is empty
+ * or its last item is not ordered higher than the new item.
  */
 GS_STATIC_INLINE void
 GSIArrayInsertSorted(GSIArray array, GSIArrayItem item, 
   NSComparisonResult (*sorter)(GSIArrayItem, GSIArrayItem))
 {
-  unsigned int	index;
-
 #ifdef	GSI_ARRAY_CHECKS
   GSIArrayCheckSort(array, sorter);
 #endif
-  index = GSIArrayInsertionPosition(array, item, sorter);
-  GSIArrayInsertItem(array, item, index);
+  if (0 == GSIArrayCount(array)
+    || sorter(GSIArrayLastItem(array), item) != NSOrderedDescending)
+    {
+      GSIArrayAddItem(array, item);
+    }
+  else
+    {
+      unsigned	index = GSIArrayInsertionPosition(array, item, sorter);
+
+      GSIArrayInsertItem(array, item, index);
+    }
 #ifdef	GSI_ARRAY_CHECKS
   GSIArrayCheckSort(array, sorter);
 #endif
@@ -508,18 +525,27 @@ GSIArrayInsertSorted(GSIArray array, GSIArrayItem item,
 
 /** Inserts an item into a sorted array at the correct position to maintain
  * equal items in insertion order.  Does not retain the inserted item.
+ * Uses a fast path if the array is empty or its last item is not ordered
+ * higher than the new item.
  */
 GS_STATIC_INLINE void
 GSIArrayInsertSortedNoRetain(GSIArray array, GSIArrayItem item,
   NSComparisonResult (*sorter)(GSIArrayItem, GSIArrayItem))
 {
-  unsigned int	index;
-
 #ifdef	GSI_ARRAY_CHECKS
   GSIArrayCheckSort(array, sorter);
 #endif
-  index = GSIArrayInsertionPosition(array, item, sorter);
-  GSIArrayInsertItemNoRetain(array, item, index);
+  if (0 == GSIArrayCount(array)
+    || sorter(GSIArrayLastItem(array), item) != NSOrderedDescending)
+    {
+      GSIArrayAddItemNoRetain(array, item);
+    }
+  else
+    {
+      unsigned	index = GSIArrayInsertionPosition(array, item, sorter);
+
+      GSIArrayInsertItemNoRetain(array, item, index);
+    }
 #ifdef	GSI_ARRAY_CHECKS
   GSIArrayCheckSort(array, sorter);
 #endif
@@ -654,15 +680,6 @@ GSIArrayItemAtIndex(GSIArray array, unsigned index)
   NSCAssert(index < array->count, NSInvalidArgumentException);
 #endif
   return array->ptr[index];
-}
-
-GS_STATIC_INLINE GSIArrayItem
-GSIArrayLastItem(GSIArray array)
-{
-#ifdef	GSI_ARRAY_CHECKS
-  NSCAssert(array->count, NSInvalidArgumentException);
-#endif
-  return array->ptr[array->count-1];
 }
 
 GS_STATIC_INLINE void

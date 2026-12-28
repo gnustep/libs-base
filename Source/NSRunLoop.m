@@ -334,6 +334,11 @@ static inline BOOL timerInvalidated(NSTimer *t)
 {
   return t->_invalidated;
 }
+static NSComparisonResult
+timerComparator(GSIArrayItem a, GSIArrayItem b)
+{
+  return [a.obj compare: b.obj];
+}
 
 
 
@@ -590,6 +595,7 @@ runStart(GSRLInternal *loop, NSString *mode)
 
 	  loop->savedContext = loop->currentContext;
 	  loop->currentContext = context;
+	  GS_MUTEX_LOCK(loop->timersLock);
 	  if ((count = GSIArrayCount(&loop->timersUnused)) > 0)
 	    {
 	      id	*items = (id*)loop->timersUnused.ptr;
@@ -603,6 +609,7 @@ runStart(GSRLInternal *loop, NSString *mode)
 		  loop->timersUnused.count = 0;
 		}
 	    }
+	  GS_MUTEX_UNLOCK(loop->timersLock);
 	  if (nil == loop->currentThread)
 	    {
 	      loop->currentThread = thread;
@@ -1474,6 +1481,7 @@ static NSTimer *
 firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 {
   NSTimer	*timer = [loop->timersPending peek];
+  GSIArray	u = &loop->timersUnused;
 
   while (timer != nil)
     {
@@ -1484,8 +1492,10 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 	}
       if ((timer->_modeMask & bits) == 0)
 	{
-	  timer = [loop->timersPending popRetained];
-	  GSIArrayAddItemNoRetain(&loop->timersUnused, (GSIArrayItem)(id)timer);
+	  GSIArrayItem	i;
+
+	  i.obj = [loop->timersPending popRetained];
+	  GSIArrayInsertSortedNoRetain(u, i, timerComparator);
 	  timer = [loop->timersPending peek];
 	  continue;
 	}
@@ -1911,7 +1921,9 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       return;
     }
   vars = (GSRLInternal*)loop->_internal;
+  GS_MUTEX_LOCK(vars->timersLock);
   [vars->timersPending repositionObject: timer];
+  GS_MUTEX_UNLOCK(vars->timersLock);
 }
 @end
 
