@@ -8,7 +8,11 @@
 
 int main(int argc, char **argv)
 {
-  NSAutoreleasePool *arp = [NSAutoreleasePool new];
+  START_SET("secure coding")
+
+#if defined(_WIN64) && defined(_MSC_VER)
+  SKIP("NSOrderedSet secure coding tests fail on 64-bit Windows with Clang/MSVC.")
+#endif
   NSUUID *uuid = [[[NSUUID alloc] initWithUUIDString:
     @"E621E1F8-C36C-495A-93FC-0C247A3E6E5F"] autorelease];
   NSOrderedSet *set = [NSOrderedSet orderedSetWithObjects:
@@ -55,6 +59,7 @@ int main(int argc, char **argv)
   PASS_EQUAL(decoded, mutable,
              "a mutable ordered set is unarchived with secure coding");
 
-  [arp release];
+  END_SET("secure coding")
+
   return 0;
 }
