@@ -109,9 +109,13 @@ typedef struct {
   GSRunLoopCtxt         *currentContext;        /* Not retained */
   GSRunLoopCtxt         *savedContext;          /* Not retained */
 
+  gs_mutex_t		performersLock;		/* Protect performers loop */
+  GSIArray              performers;     	/* Actions to be performed */
+  unsigned		performersMax;		/* Number scheduled */
+
   gs_mutex_t		timersLock;		/* Protect timers in loop */
   GSMinHeap		*timersPending;		/* Heap of timers to check */
-  GSIArray_t		timersUnused;		/* Timers already checked */
+  GSIArray		timersUnused;		/* Timers already checked */
   unsigned		timersMax;		/* Number of timers scheduled */
 
 } GSRLInternal;
@@ -132,7 +136,6 @@ typedef struct {
   NSString		*mode;		/** The mode for this context.	*/
   unsigned		modeIndex;	/** Index of mode within loop.	*/
   GSIArray		watchers;	/** The watchers in this mode.	*/
-  GSIArray		performers;	/** The actions in this mode.	*/
   GSIMapTable		portMap;	/** Handle to port in watchers. */
   GSIMapTable		oldPortMap;	/** Handle to port in watchers. */
   unsigned		maxPerformers;

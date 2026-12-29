@@ -158,6 +158,7 @@ static GSRLEvents	sharedEvents;	// shared between all run loops
   SEL		selector;
   id		target;
   id		argument;
+  uint64_t	bits;
   unsigned	order;
   BOOL		invalidated;
 }
@@ -168,6 +169,23 @@ static GSRLEvents	sharedEvents;	// shared between all run loops
 	       argument: (id)argument
 		  order: (NSUInteger)order;
 @end
+
+static NSComparisonResult
+performerCmp(GSIArrayItem a, GSIArrayItem b)
+{
+  GSRunLoopPerformer	*pa = a.obj;
+  GSRunLoopPerformer	*pb = b.obj;
+
+  if (pa->order < pb->order)
+    {
+      return NSOrderedAscending;
+    }
+  if (pa->order > pb->order)
+    {
+      return NSOrderedDescending;
+    }
+  return NSOrderedSame; 
+}
 
 @implementation GSRunLoopPerformer
 
@@ -335,7 +353,7 @@ static inline BOOL timerInvalidated(NSTimer *t)
   return t->_invalidated;
 }
 static NSComparisonResult
-timerComparator(GSIArrayItem a, GSIArrayItem b)
+timerCmp(GSIArrayItem a, GSIArrayItem b)
 {
   return [a.obj compare: b.obj];
 }
@@ -596,9 +614,9 @@ runStart(GSRLInternal *loop, NSString *mode)
 	  loop->savedContext = loop->currentContext;
 	  loop->currentContext = context;
 	  GS_MUTEX_LOCK(loop->timersLock);
-	  if ((count = GSIArrayCount(&loop->timersUnused)) > 0)
+	  if ((count = GSIArrayCount(loop->timersUnused)) > 0)
 	    {
-	      id	*items = (id*)loop->timersUnused.ptr;
+	      id	*items = (id*)loop->timersUnused->ptr;
 
 	      /* When we change modes, we must take any timers which were
 	       * unused by the old mode and replace them in the pending
@@ -606,7 +624,7 @@ runStart(GSRLInternal *loop, NSString *mode)
 	       */
 	      if ([loop->timersPending addSortedObjects: items count: count])
 		{
-		  loop->timersUnused.count = 0;
+		  loop->timersUnused->count = 0;
 		}
 	    }
 	  GS_MUTEX_UNLOCK(loop->timersLock);
@@ -692,31 +710,31 @@ runRestore(GSRLInternal *loop)
 
   if (context != nil)
     {
-      GSIArray		mine = context->performers;
-      unsigned		mc = GSIArrayCount(mine);
-      unsigned		total = mc;
-      GSIArray		common = NULL;
-      unsigned		cc = 0;
+      GSIArray			performers;
+      unsigned			count;
+      unsigned			index;
 
-      /* If this context/mode is a member of the common modes set, we must
-       * also fire performers which were scheduled to fire in common modes
-       * so we add those to the total count of potential performers.
-       */
-      if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
-	{
-	  common = myvars->contexts[1]->performers;
-	  cc = GSIArrayCount(common);
-	  total += cc;
-	}
+      GS_MUTEX_LOCK(myvars->performersLock);
+      performers = myvars->performers;
+      count = GSIArrayCount(performers);
 
-      if (total > 0)
+      if (count > 0)
 	{
-	  unsigned		mi = 0;
-	  unsigned		ci = 0;
-	  unsigned		index = 0;
+	  uint64_t		bits = (UINT64_C(1) << context->modeIndex);
+	  unsigned		total;
+	  unsigned		pos;
 	  GSRunLoopPerformer	*p;
 	  CREATE_AUTORELEASE_POOL(arp);
-	  GS_BEGINITEMBUF(candidates, total, GSRunLoopPerformer*) 
+	  GS_BEGINITEMBUF(candidates, count, GSRunLoopPerformer*) 
+
+	  /* If this context/mode is a member of the common modes set, we must
+	   * also fire performers which were scheduled to fire in common modes
+	   * so we add those to the total count of potential performers.
+	   */
+	  if (myvars->commonModeMask & bits)
+	    {
+	      bits |= RunLoopCommonModesBit;
+	    }
 
 	  /* Accumulate all the potential performers into a buffer.  We do not
 	   * want to fire performers added after this point (or the firing of
@@ -727,38 +745,16 @@ runRestore(GSRLInternal *loop)
 	   * Performers are ordered, so when combining those from the current
 	   * mode with those from common modes, we must maintain that.
 	   */
-	  while (index < total)
+	  for (pos = index = 0; index < count; index++)
 	    {
-	      if (ci >= cc)
+	      p = GSIArrayItemAtIndex(performers, index).obj;
+	      if ((p->bits & bits) != 0)
 		{
-	          p = GSIArrayItemAtIndex(mine, mi).obj;
-		  mi++;
+		  candidates[pos++] = RETAIN(p);
 		}
-	      else if (mi >= mc)
-		{
-	          p = GSIArrayItemAtIndex(common, ci).obj;
-		  ci++;
-		}
-	      else
-		{
-		  GSRunLoopPerformer	*m;
-		  GSRunLoopPerformer	*c;
-
-		  m = GSIArrayItemAtIndex(mine, mi).obj;
-		  c = GSIArrayItemAtIndex(common, ci).obj;
-		  if (c->order < m->order)
-		    {
-		      p = c;
-		      ci++;
-		    }
-		  else
-		    {
-		      p = m;
-		      mi++;
-		    }
-		}
-	      candidates[index++] = RETAIN(p);
 	    }
+	  total = pos;
+	  GS_MUTEX_UNLOCK(myvars->performersLock);
 
 	  /* Now try to fire all the performers which existed when this
 	   * method was called.  We do not fire performers which are
@@ -770,32 +766,24 @@ runRestore(GSRLInternal *loop)
 	      IF_NO_ARC( if (index % 1000 == 999) [arp emptyPool]; )
 	      p = candidates[index];
 
+	      GS_MUTEX_LOCK(myvars->performersLock);
+	      performers = myvars->performers;
 	      if (NO == p->invalidated)
 		{
-		  unsigned	modeIndex = myvars->modeCount;
+		  unsigned	i = GSIArrayCount(performers);
 
-		  /* Try to remove the candidate performer from all loops it
-		   * is present in.  We retain the first instance found.
-		   */
-		  while (modeIndex-- > 0)
+		  while (i-- > 0)
 		    {
-		      GSIArray	array;
-		      unsigned	i;
-
-		      context = myvars->contexts[modeIndex];
-		      array = context->performers;
-		      i = GSIArrayCount(array);
-
-		      while (i-- > 0)
+		      if (GSIArrayItemAtIndex(performers, i).obj == p)
 			{
-			  if (GSIArrayItemAtIndex(array, i).obj == p)
-			    {
-			      GSIArrayRemoveItemAtIndex(array, i);
-			      break;
-			    }
+			  GSIArrayRemoveItemAtIndex(performers, i);
+			  break;
 			}
 		    }
-
+		}
+	      GS_MUTEX_UNLOCK(myvars->performersLock);
+	      if (NO == p->invalidated)
+		{
 		  /* Finally, fire the request and release it using a pool
 		   * to prevent leaks (and ensure timely release of objects
 		   * autoreleased during the firing of the performer).
@@ -807,6 +795,10 @@ runRestore(GSRLInternal *loop)
 	    }
 	  GS_ENDITEMBUF() 
 	  RELEASE(arp);
+	}
+      else
+	{
+	  GS_MUTEX_UNLOCK(myvars->performersLock);
 	}
     }
   return found;
@@ -938,12 +930,21 @@ runRestore(GSRLInternal *loop)
       // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
       contextForMode(myvars, NSRunLoopCommonModes);
 
-      /* Initialise the lock and data structuresfor holding timers.
+      /* Initialise the lock and array for holding performers.
+       */
+      GS_MUTEX_INIT(myvars->performersLock);
+      myvars->performers
+	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
+      GSIArrayInitWithZoneAndCapacity(myvars->performers, z, 8);
+
+      /* Initialise the lock and data structures for holding timers.
        */
       GS_MUTEX_INIT(myvars->timersLock);
       myvars->timersPending = [[GSMinHeap allocWithZone: z]
         initWithCapacity: 100 andComparator: NULL];
-      GSIArrayInitWithZoneAndCapacity(&myvars->timersUnused, z, 8);
+      myvars->timersUnused
+	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
+      GSIArrayInitWithZoneAndCapacity(myvars->timersUnused, z, 8);
 
     }
   return self;
@@ -1321,8 +1322,11 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   RELEASE(_timedPerformers);
   if (myvars)
     {
+      GSIArrayEmpty(myvars->performers);
+      NSZoneFree(myvars->performers->zone, (void*)myvars->performers);
       DESTROY(myvars->timersPending);
-      GSIArrayEmpty(&myvars->timersUnused);
+      GSIArrayEmpty(myvars->timersUnused);
+      NSZoneFree(myvars->timersUnused->zone, (void*)myvars->timersUnused);
       if (myvars->contextMap != 0)
 	{
 	  NSFreeMapTable(myvars->contextMap);
@@ -1408,7 +1412,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
       /* Having added the timer, see if we have such a large number of
        * timers that we should generate a warning message.
        */
-      i = [myvars->timersPending count] + GSIArrayCount(&myvars->timersUnused);
+      i = [myvars->timersPending count] + GSIArrayCount(myvars->timersUnused);
       if (i % 1000 == 0 && i > myvars->timersMax)
 	{
 	  myvars->timersMax = i;
@@ -1481,7 +1485,7 @@ static NSTimer *
 firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 {
   NSTimer	*timer = [loop->timersPending peek];
-  GSIArray	u = &loop->timersUnused;
+  GSIArray	u = loop->timersUnused;
 
   while (timer != nil)
     {
@@ -1495,7 +1499,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 	  GSIArrayItem	i;
 
 	  i.obj = [loop->timersPending popRetained];
-	  GSIArrayInsertSortedNoRetain(u, i, timerComparator);
+	  GSIArrayInsertSortedNoRetain(u, i, timerCmp);
 	  timer = [loop->timersPending peek];
 	  continue;
 	}
@@ -1947,28 +1951,26 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  * Cancels any perform operations set up for the specified target
  * in the receiver.
  */
-- (void) cancelPerformSelectorsWithTarget: (id) target
+- (void) cancelPerformSelectorsWithTarget: (id)target
 {
-  unsigned	modeIndex = myvars->modeCount;
+  GSIArray	performers;
+  unsigned	count;
 
-  while (modeIndex-- > 0)
+  GS_MUTEX_LOCK(myvars->performersLock);
+  performers = myvars->performers;
+  count = GSIArrayCount(performers);
+  while (count--)
     {
-      GSRunLoopCtxt	*context = myvars->contexts[modeIndex];
-      GSIArray		performers = context->performers;
-      unsigned		count = GSIArrayCount(performers);
+      GSRunLoopPerformer	*p;
 
-      while (count--)
+      p = GSIArrayItemAtIndex(performers, count).obj;
+      if (p->target == target)
 	{
-	  GSRunLoopPerformer	*p;
-
-	  p = GSIArrayItemAtIndex(performers, count).obj;
-	  if (p->target == target)
-	    {
-	      p->invalidated = YES;
-	      GSIArrayRemoveItemAtIndex(performers, count);
-	    }
+	  p->invalidated = YES;
+	  GSIArrayRemoveItemAtIndex(performers, count);
 	}
     }
+  GS_MUTEX_UNLOCK(myvars->performersLock);
 }
 
 /**
@@ -1979,30 +1981,29 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  * use of the [NSObject-isEqual:] method.
  */
 - (void) cancelPerformSelector: (SEL)aSelector
-			target: (id) target
-		      argument: (id) argument
+			target: (id)target
+		      argument: (id)argument
 {
-  unsigned	modeIndex = myvars->modeCount;
+  GSIArray	performers;
+  unsigned	count;
 
-  while (modeIndex-- > 0)
+  GS_MUTEX_LOCK(myvars->performersLock);
+  performers = myvars->performers;
+  count = GSIArrayCount(performers);
+
+  while (count--)
     {
-      GSRunLoopCtxt	*context = myvars->contexts[modeIndex];
-      GSIArray		performers = context->performers;
-      unsigned		count = GSIArrayCount(performers);
+      GSRunLoopPerformer	*p;
 
-      while (count--)
+      p = GSIArrayItemAtIndex(performers, count).obj;
+      if (p->target == target && sel_isEqual(p->selector, aSelector)
+	&& (p->argument == argument || [p->argument isEqual: argument]))
 	{
-	  GSRunLoopPerformer	*p;
-
-	  p = GSIArrayItemAtIndex(performers, count).obj;
-	  if (p->target == target && sel_isEqual(p->selector, aSelector)
-	    && (p->argument == argument || [p->argument isEqual: argument]))
-	    {
-	      p->invalidated = YES;
-	      GSIArrayRemoveItemAtIndex(performers, count);
-	    }
+	  p->invalidated = YES;
+	  GSIArrayRemoveItemAtIndex(performers, count);
 	}
     }
+  GS_MUTEX_UNLOCK(myvars->performersLock);
 }
 
 /**
@@ -2022,7 +2023,8 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  * The order value is used to determine the order in which messages
  * are sent if multiple messages have been set up. Messages with a lower
  * order value are sent first.<br />
- * If the modes array is empty, this method has no effect.
+ * If the modes array is empty, this method has no effect.<br />
+ * If it is nil, we match all modes.
  */
 - (void) performSelector: (SEL)aSelector
 		  target: (id)target
@@ -2030,78 +2032,73 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 		   order: (NSUInteger)order
 		   modes: (NSArray*)modes
 {
-  unsigned		count = [modes count];
+  uint64_t	bits = 0;
+  unsigned	i;
 
-  if (count > 0)
+  if (nil == modes)
     {
-      NSString			*array[count];
-      GSRunLoopPerformer	*item;
+      bits = UINT64_MAX;	// Match all modes
+    }
+  else if ([modes isProxy])
+    {
+      GSRunLoopCtxt	*context;
+      unsigned		count;
 
-      item = [[GSRunLoopPerformer alloc] initWithSelector: aSelector
-						   target: target
-						 argument: argument
-						    order: order];
-
-      if ([modes isProxy])
+      count = [modes count];
+      for (i = 0; i < count; i++)
 	{
-	  unsigned	i;
-
-	  for (i = 0; i < count; i++)
+	  context = contextForMode(myvars, [modes objectAtIndex: i]);
+	  if (context)
 	    {
-	      array[i] = [modes objectAtIndex: i];
+	      bits |= (UINT64_C(1) << context->modeIndex);
 	    }
 	}
-      else
+    }
+  else
+    {
+      GSRunLoopCtxt	*context;
+
+      GS_FOR_IN(NSString*, mode, modes)
+      context = contextForMode(myvars, mode);
+      if (context)
 	{
-          [modes getObjects: array];
+	  bits |= (UINT64_C(1) << context->modeIndex);
 	}
-      while (count-- > 0)
+      GS_END_FOR(modes)
+    }
+
+  if (bits)
+    {
+      GSRunLoopPerformer	*p;
+      GSIArrayItem		item;
+
+      p = [[GSRunLoopPerformer alloc] initWithSelector: aSelector
+						target: target
+					      argument: argument
+						 order: order];
+      p->bits = bits;
+      item.obj = p;
+      GS_MUTEX_LOCK(myvars->performersLock);
+      GSIArrayInsertSortedNoRetain(myvars->performers, item, performerCmp);
+      i = GSIArrayCount(myvars->performers);
+      GS_MUTEX_UNLOCK(myvars->performersLock);
+      if (i % 1000 == 0 && i > myvars->performersMax)
 	{
-	  NSString	*mode = array[count];
-	  unsigned	end;
-	  unsigned	i;
-	  GSRunLoopCtxt	*context;
-	  GSIArray	performers;
-
-	  context = contextForMode(myvars, mode);
-	  performers = context->performers;
-
-	  end = GSIArrayCount(performers);
-	  for (i = 0; i < end; i++)
+	  myvars->performersMax = i;
+	  if (sel_isEqual(aSelector, @selector(fire)))
 	    {
-	      GSRunLoopPerformer	*p;
-
-	      p = GSIArrayItemAtIndex(performers, i).obj;
-	      if (p->order > order)
-		{
-		  GSIArrayInsertItem(performers, (GSIArrayItem)((id)item), i);
-		  break;
-		}
+	      NSLog(@"WARNING ... there are %u performers scheduled"
+		@" in %@\n(Latest: fires %@)",
+		i, self, target);
 	    }
-	  if (i == end)
+	  else
 	    {
-	      GSIArrayInsertItem(performers, (GSIArrayItem)((id)item), i);
-	    }
-	  i = GSIArrayCount(performers);
-	  if (i % 1000 == 0 && i > context->maxPerformers)
-	    {
-	      context->maxPerformers = i;
-	      if (sel_isEqual(aSelector, @selector(fire)))
-		{
-		  NSLog(@"WARNING ... there are %u performers scheduled"
-		    @" in mode %@ of %@\n(Latest: fires %@)",
-		    i, mode, self, target);
-		}
-	      else
-		{
-		  NSLog(@"WARNING ... there are %u performers scheduled"
-		    @" in mode %@ of %@\n(Latest: [%@ %@])",
-		    i, mode, self, NSStringFromClass([target class]),
-		    NSStringFromSelector(aSelector));
-		}
+	      NSLog(@"WARNING ... there are %u performers scheduled"
+		@" in %@\n(Latest: [%@ %@])",
+		i, self, NSStringFromClass([target class]),
+		NSStringFromSelector(aSelector));
 	    }
 	}
-      RELEASE(item);
     }
 }
 

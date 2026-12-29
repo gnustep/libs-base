@@ -355,8 +355,6 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   if (ss.index) NSZoneFree(NSDefaultMallocZone(), ss.index);
 #endif
 #endif
-  GSIArrayEmpty(performers);
-  NSZoneFree(performers->zone, (void*)performers);
   GSIMapEmptyMap(portMap);
   NSZoneFree(portMap->zone, (void*)portMap);
   GSIMapEmptyMap(oldPortMap);
@@ -493,8 +491,6 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
     {
       NSZone	*z = [self zone];
 
-      performers = NSZoneMalloc(z, sizeof(GSIArray_t));
-      GSIArrayInitWithZoneAndCapacity(performers, z, 8);
       portMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
       GSIMapInitWithZoneAndCapacity(portMap, z, 8);
       oldPortMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
