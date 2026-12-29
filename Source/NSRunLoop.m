@@ -240,97 +240,6 @@ performerCmp(GSIArrayItem a, GSIArrayItem b)
 
 
 
-@interface NSRunLoop (TimedPerformers)
-- (NSMutableArray*) _timedPerformers;
-@end
-
-@implementation	NSRunLoop (TimedPerformers)
-- (NSMutableArray*) _timedPerformers
-{
-  return _timedPerformers;
-}
-@end
-
-/*
- * The GSTimedPerformer class is used to hold information about
- * messages which are due to be sent to objects at a particular time.
- */
-@interface GSTimedPerformer: NSObject
-{
-@public
-  SEL		selector;
-  id		target;
-  id		argument;
-  NSTimer	*timer;
-}
-
-- (void) fire;
-- (id) initWithSelector: (SEL)aSelector
-		 target: (id)target
-	       argument: (id)argument
-		  delay: (NSTimeInterval)delay;
-- (void) invalidate;
-@end
-
-@implementation GSTimedPerformer
-
-- (void) dealloc
-{
-  [self finalize];
-  TEST_RELEASE(timer);
-  RELEASE(target);
-  RELEASE(argument);
-  [super dealloc];
-}
-
-- (void) fire
-{
-  DESTROY(timer);
-  [target performSelector: selector withObject: argument];
-  [[[NSRunLoop currentRunLoop] _timedPerformers]
-    removeObjectIdenticalTo: self];
-}
-
-- (void) finalize
-{
-  [self invalidate];
-}
-
-- (id) initWithSelector: (SEL)aSelector
-		 target: (id)aTarget
-	       argument: (id)anArgument
-		  delay: (NSTimeInterval)delay
-{
-  self = [super init];
-  if (self != nil)
-    {
-      selector = aSelector;
-      target = RETAIN(aTarget);
-      argument = RETAIN(anArgument);
-      timer = [[NSTimer allocWithZone: NSDefaultMallocZone()]
-	initWithFireDate: nil
-		interval: delay
-		  target: self
-		selector: @selector(fire)
-		userInfo: nil
-		 repeats: NO];
-    }
-  return self;
-}
-
-- (void) invalidate
-{
-  if (timer != nil)
-    {
-      [timer invalidate];
-      DESTROY(timer);
-    }
-}
-
-@end
-
-
-
 /*
  *      Setup for inline operation of arrays.
  */
@@ -357,132 +266,6 @@ timerCmp(GSIArrayItem a, GSIArrayItem b)
 {
   return [a.obj compare: b.obj];
 }
-
-
-
-@implementation NSObject (TimedPerformers)
-
-/*
- * Cancels any perform operations set up for the specified target
- * in the current run loop.
- */
-+ (void) cancelPreviousPerformRequestsWithTarget: (id)target
-{
-  NSMutableArray	*perf = [[NSRunLoop currentRunLoop] _timedPerformers];
-  unsigned		count = [perf count];
-
-  if (count > 0)
-    {
-      GSTimedPerformer	*array[count];
-
-      IF_NO_ARC(RETAIN(target);)
-      [perf getObjects: array];
-      while (count-- > 0)
-	{
-	  GSTimedPerformer	*p = array[count];
-
-	  if (p->target == target)
-	    {
-	      [p invalidate];
-	      [perf removeObjectAtIndex: count];
-	    }
-	}
-      RELEASE(target);
-    }
-}
-
-/*
- * Cancels any perform operations set up for the specified target
- * in the current loop, but only if the value of aSelector and argument
- * with which the performs were set up match those supplied.<br />
- * Matching of the argument may be either by pointer equality or by
- * use of the [NSObject-isEqual:] method.
- */
-+ (void) cancelPreviousPerformRequestsWithTarget: (id)target
-					selector: (SEL)aSelector
-					  object: (id)arg
-{
-  NSMutableArray	*perf = [[NSRunLoop currentRunLoop] _timedPerformers];
-  unsigned		count = [perf count];
-
-  if (count > 0)
-    {
-      GSTimedPerformer	*array[count];
-
-      IF_NO_ARC(RETAIN(target);)
-      IF_NO_ARC(RETAIN(arg);)
-      [perf getObjects: array];
-      while (count-- > 0)
-	{
-	  GSTimedPerformer	*p = array[count];
-
-	  if (p->target == target && sel_isEqual(p->selector, aSelector)
-	    && (p->argument == arg || [p->argument isEqual: arg]))
-	    {
-	      [p invalidate];
-	      [perf removeObjectAtIndex: count];
-	    }
-	}
-      RELEASE(arg);
-      RELEASE(target);
-    }
-}
-
-- (void) performSelector: (SEL)aSelector
-	      withObject: (id)argument
-	      afterDelay: (NSTimeInterval)seconds
-{
-  NSRunLoop		*loop = [NSRunLoop currentRunLoop];
-  GSTimedPerformer	*item;
-
-  item = [[GSTimedPerformer alloc] initWithSelector: aSelector
-					     target: self
-					   argument: argument
-					      delay: seconds];
-  [[loop _timedPerformers] addObject: item];
-  RELEASE(item);
-  [loop addTimer: item->timer forMode: NSDefaultRunLoopMode];
-}
-
-- (void) performSelector: (SEL)aSelector
-	      withObject: (id)argument
-	      afterDelay: (NSTimeInterval)seconds
-		 inModes: (NSArray*)modes
-{
-  unsigned	count = [modes count];
-
-  if (count > 0)
-    {
-      NSRunLoop		*loop = [NSRunLoop currentRunLoop];
-      NSString		*marray[count];
-      GSTimedPerformer	*item;
-      unsigned		i;
-
-      item = [[GSTimedPerformer alloc] initWithSelector: aSelector
-						 target: self
-					       argument: argument
-						  delay: seconds];
-      [[loop _timedPerformers] addObject: item];
-      RELEASE(item);
-      if ([modes isProxy])
-	{
-	  for (i = 0; i < count; i++)
-	    {
-	      marray[i] = [modes objectAtIndex: i];
-	    }
-	}
-      else
-	{
-          [modes getObjects: marray];
-	}
-      for (i = 0; i < count; i++)
-	{
-	  [loop addTimer: item->timer forMode: marray[i]];
-	}
-    }
-}
-
-@end
 
 /* See GSRunLoopCtxt.h
  */
@@ -571,6 +354,27 @@ contextForMode(GSRLInternal *loop, NSString *mode)
   return c;
 }
 
+
+static void
+consolidateTimers(GSRLInternal *loop)
+{
+  unsigned	count;
+
+  if ((count = GSIArrayCount(loop->timersUnused)) > 0)
+    {
+      id	*items = (id*)loop->timersUnused->ptr;
+
+      /* When we change modes, we must take any timers which were
+       * unused by the old mode and replace them in the pending
+       * heap so that the new mode will check them.
+       */
+      if ([loop->timersPending addSortedObjects: items count: count])
+	{
+	  loop->timersUnused->count = 0;
+	}
+    }
+}
+
 /* Function to handle starting running in a (possibly new) mode.
  * Raises an exception if the supplied mode is not valid or if the
  * loop is started in the wrong thread.
@@ -609,24 +413,10 @@ runStart(GSRLInternal *loop, NSString *mode)
     {
       if (context != loop->currentContext)
 	{
-	  size_t	count;
-
 	  loop->savedContext = loop->currentContext;
 	  loop->currentContext = context;
 	  GS_MUTEX_LOCK(loop->timersLock);
-	  if ((count = GSIArrayCount(loop->timersUnused)) > 0)
-	    {
-	      id	*items = (id*)loop->timersUnused->ptr;
-
-	      /* When we change modes, we must take any timers which were
-	       * unused by the old mode and replace them in the pending
-	       * heap so that the new mode will check them.
-	       */
-	      if ([loop->timersPending addSortedObjects: items count: count])
-		{
-		  loop->timersUnused->count = 0;
-		}
-	    }
+	  consolidateTimers(loop);
 	  GS_MUTEX_UNLOCK(loop->timersLock);
 	  if (nil == loop->currentThread)
 	    {
@@ -918,8 +708,6 @@ runRestore(GSRLInternal *loop)
     {
       NSZone	*z = NSDefaultMallocZone();
 
-      _contextStack = [NSMutableArray new];
-      _timedPerformers = [[NSMutableArray alloc] initWithCapacity: 8];
       _internal = (GSRLInternal*)NSZoneCalloc(z, 1, sizeof(GSRLInternal));
       myvars->events = &sharedEvents;
       myvars->contextMap = NSCreateMapTable(
@@ -1318,8 +1106,6 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 
 - (void) dealloc
 {
-  RELEASE(_contextStack);
-  RELEASE(_timedPerformers);
   if (myvars)
     {
       GSIArrayEmpty(myvars->performers);
@@ -1762,10 +1548,6 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 	    timeout_us, mode);
 	}
 
-      if ([_contextStack indexOfObjectIdenticalTo: context] == NSNotFound)
-	{
-	  [_contextStack addObject: context];
-	}
       if (NO == [context pollUntil: timeout_us])
 	{
 	  GSPrivateNotifyIdle(context->mode);
@@ -1773,15 +1555,6 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       [myvars->threadInfo fire];
 [self _checkPerformers: context];	// FIXME inter-thread operations only
       GSPrivateNotifyASAP(context->mode);
-
-      /* Once a poll has been completed on a context, we can remove that
-       * context from the stack even if it is actually polling at an outer
-       * level of re-entrancy ... since the poll we have just done will
-       * have handled any events that the outer levels would have wanted
-       * to handle, and the polling for this context will be marked as
-       * ended.
-       */
-      [_contextStack removeObjectIdenticalTo: context];
 
       /* See if any timers should have fired while we were accepting input.
        */
@@ -1791,7 +1564,6 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
   NS_HANDLER
     {
       runRestore(myvars);
-      [_contextStack removeObjectIdenticalTo: context];
       [localException raise];
     }
   NS_ENDHANDLER
@@ -2113,3 +1885,96 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 }
 
 @end
+
+
+
+
+@interface      NSTimer (DelayedPerform)
+- (void) cancelPerformTarget: (id)object
+		    selector: (SEL)selector
+			 arg: (id)obj;
+- (id) initWithDelay: (NSTimeInterval)delay
+              target: (id)object
+            selector: (SEL)selector
+                 arg: (id)obj;
+@end
+
+@implementation NSObject (TimedPerformers)
+
+/*
+ * Cancels any perform operations set up for the specified target
+ * in the current run loop.
+ */
++ (void) cancelPreviousPerformRequestsWithTarget: (id)target
+{
+  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] internal];
+  GSMinHeap	*heap;
+
+  GS_MUTEX_LOCK(loop->timersLock);
+  consolidateTimers(loop);
+  heap = loop->timersPending;
+  GS_FOR_IN(NSTimer*, t, heap)
+  [t cancelPerformTarget: target selector: NULL arg: nil];
+  GS_END_FOR(heap)
+  GS_MUTEX_UNLOCK(loop->timersLock);
+}
+
+/*
+ * Cancels any perform operations set up for the specified target
+ * in the current loop, but only if the value of aSelector and argument
+ * with which the performs were set up match those supplied.<br />
+ * Matching of the argument may be either by pointer equality or by
+ * use of the [NSObject-isEqual:] method.
+ */
++ (void) cancelPreviousPerformRequestsWithTarget: (id)target
+					selector: (SEL)aSelector
+					  object: (id)arg
+{
+  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] internal];
+  GSMinHeap	*heap;
+
+  GS_MUTEX_LOCK(loop->timersLock);
+  consolidateTimers(loop);
+  heap = loop->timersPending;
+  GS_FOR_IN(NSTimer*, t, heap)
+  [t cancelPerformTarget: target selector: aSelector arg: arg];
+  GS_END_FOR(heap)
+  GS_MUTEX_UNLOCK(loop->timersLock);
+}
+
+- (void) performSelector: (SEL)s
+	      withObject: (id _Nullable)arg
+	      afterDelay: (NSTimeInterval)seconds
+{
+  NSRunLoop	*l = [NSRunLoop currentRunLoop];
+  NSTimer	*t = [NSTimer alloc];
+
+  t = [t initWithDelay: seconds target: self selector: s arg: arg];
+  if (t)
+    {
+      [l addTimer: t forMode: NSDefaultRunLoopMode];
+      t->_modeMask = UINT64_MAX;	// Any/all modes
+      RELEASE(t);			// Retained in loop
+    }
+}
+
+- (void) performSelector: (SEL)s
+	      withObject: (id _Nullable)arg
+	      afterDelay: (NSTimeInterval)seconds
+		 inModes: (NSArray*)modes
+{
+  if ([modes count] > 0)
+    {
+      NSRunLoop	*l = [NSRunLoop currentRunLoop];
+      NSTimer	*t = [NSTimer alloc];
+
+      t = [t initWithDelay: seconds target: self selector: s arg: arg];
+      GS_FOR_IN(NSString*, mode, modes)
+      [l addTimer: t forMode: mode];
+      GS_END_FOR(modes)
+      RELEASE(t);			// Retained in loop
+    }
+}
+
+@end
+

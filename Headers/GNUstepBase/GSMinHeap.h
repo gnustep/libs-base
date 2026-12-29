@@ -50,11 +50,15 @@ typedef NSComparisonResult (*GSMinHeapComparator)(id a, id b);
  * Popping the lowest object removes it, but you can also peek to see the
  * lowest object without removing it.<br />
  * This class is fast, but not thread-safe.<br />
- * NB. objects with the same value may be popped in any order.  You must not
- * assume that they will be popped in the same order in which they were pushed.
+ * NB. objects with the same value may be popped in any order.
+ * You must not assume that they will be popped in the same order
+ * in which they were pushed.<br />
+ * While the class supports fast enumeration, the order of enumeration is
+ * normally NOT the sort order of the heap or the order in which items were
+ * added.
  */
 GS_EXPORT_CLASS
-@interface GSMinHeap : NSObject
+@interface GSMinHeap : NSObject <NSFastEnumeration>
 {
   void	*_internal;
 }

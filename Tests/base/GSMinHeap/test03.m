@@ -418,6 +418,64 @@ testSortedArrayStartingWithHeapRoot()
   DESTROY(heap);
 }
 
+static void
+testFastEnumeration()
+{
+  GSMinHeap	*heap;
+  NSArray	*values;
+  NSMutableSet	*expected;
+  NSMutableSet	*enumerated;
+  BOOL 		valid;
+
+  heap = [[GSMinHeap alloc] init];
+
+  values = [NSArray arrayWithObjects:
+    [NSNumber numberWithInt: 7],
+    [NSNumber numberWithInt: 2],
+    [NSNumber numberWithInt: 9],
+    [NSNumber numberWithInt: 1],
+    [NSNumber numberWithInt: 5],
+    [NSNumber numberWithInt: 3],
+    [NSNumber numberWithInt: 8],
+    [NSNumber numberWithInt: 4],
+    [NSNumber numberWithInt: 6],
+    nil];
+
+  expected = [NSMutableSet setWithArray: values];
+  enumerated = [NSMutableSet set];
+
+  for (id obj in values)
+    {
+      [heap push: obj];
+    }
+
+  valid = YES;
+  for (id obj in heap)
+    {
+      if (![expected containsObject: obj]
+        || [enumerated containsObject: obj])
+        {
+          valid = NO;
+          break;
+        }
+      [enumerated addObject: obj];
+    }
+
+  PASS(valid,
+    "Fast enumeration visits only objects in the heap")
+
+  PASS([enumerated count] == [values count],
+    "Fast enumeration visits every object exactly once")
+
+  PASS([enumerated isEqual: expected],
+    "Fast enumeration visits all heap objects")
+
+  PASS([heap count] == [values count],
+    "Fast enumeration does not remove objects from heap")
+
+  DESTROY(heap);
+}
+
 int
 main(void)
 {
@@ -434,6 +492,7 @@ main(void)
   testEmptyAndSingleElementCArray();
   testSortedArrayWithReverseComparator();
   testSortedArrayStartingWithHeapRoot();
+  testFastEnumeration();
 
   END_SET("bulk addition")
 

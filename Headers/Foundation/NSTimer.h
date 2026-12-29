@@ -49,6 +49,8 @@ GS_EXPORT_CLASS
   uint64_t		_modeMask;	/* Must match NSRunLoop.m */
   BOOL		 	_invalidated;	/* Must match NSRunLoop.m */
   BOOL		 	_repeats;
+  BOOL			_perform;
+  BOOL			_unused;
   NSTimeInterval 	_interval;
   id		 	_target;
   SEL		 	_selector;

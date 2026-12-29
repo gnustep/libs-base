@@ -484,7 +484,8 @@ static SEL	rlSel;
 	    {
 	      NSString	*key;
 
-	      key = [NSString stringWithFormat: @"NS.object.%lu", (unsigned long)i];
+	      key = [NSString stringWithFormat: @"NS.object.%lu",
+		(unsigned long)i];
 	      [(NSKeyedArchiver*)aCoder encodeObject: [self objectAtIndex: i]
 					      forKey: key];
 	    }
@@ -1186,7 +1187,8 @@ compare(id elem1, id elem2, void* context)
     }
   if (range.length == 1)
     {
-      switch (CALL_NON_NULL_BLOCK(comparator, key, [self objectAtIndex: range.location]))
+      switch (CALL_NON_NULL_BLOCK(comparator, key,
+	[self objectAtIndex: range.location]))
         {
           case NSOrderedSame:
             return range.location;

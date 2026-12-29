@@ -352,7 +352,7 @@ static int (*lsanCheck)(void) = __lsan_do_recoverable_leak_check;
 {
   if (index >= _count)
     {
-        [self _raiseRangeExceptionWithIndex: index from: _cmd];
+      [self _raiseRangeExceptionWithIndex: index from: _cmd];
     }
   return _contents_array[index];
 }

@@ -543,7 +543,7 @@ NSIncrementExtraRefCount(id anObject);
 					  object: (id _Nullable)arg;
 /**
  * Sets given message to be sent to this instance after given delay,
- * in any run loop mode.  See [NSRunLoop].
+ * in NSDefaultRunLoopMode.  See [NSRunLoop].
  */
 - (void) performSelector: (SEL)s
 	      withObject: (id _Nullable)arg

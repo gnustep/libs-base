@@ -33,6 +33,7 @@ typedef struct {
   size_t 		size;
   size_t 		capacity;
   GSMinHeapComparator	compare;
+  unsigned long		version;
 } MinHeapInternal;
 
 #define	internal	((MinHeapInternal*)_internal)
@@ -419,7 +420,12 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 
 - (BOOL) addSortedObjects: (id *)objects count: (size_t)count
 {
-  return heap_sorted(internal, objects, count);
+  BOOL	result;
+
+  internal->version++;
+  result = heap_sorted(internal, objects, count);
+  internal->version++;
+  return result;
 }
 
 - (BOOL) addSortedObjectsFromArray: (NSArray *)objects
@@ -428,6 +434,7 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
   BOOL		result;
   GS_BEGINITEMBUF(items, count, NSObject*) 
 
+  internal->version++;
   [objects getObjects: items];
   result = heap_sorted(internal, items, count);
   if (result)
@@ -437,6 +444,7 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 	  RETAIN(items[count]);
 	}
     }
+  internal->version++;
   GS_ENDITEMBUF();
   return result;
 }
@@ -474,6 +482,35 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
   return internal->size;
 }
 
+- (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state
+                                   objects: (__unsafe_unretained id[])stackbuf
+                                     count: (NSUInteger)len
+{
+  NSInteger count;
+
+  /* This is cached in the caller at the start and compared at each
+   * iteration.   If it changes during the iteration then
+   * objc_enumerationMutation() will be called, throwing an exception.
+   */
+  state->mutationsPtr = &internal->version;
+  count = MIN(len, internal->size - state->state);
+  /* If a mutation has occurred then it's possible that we are being asked to
+   * get objects from after the end of the array.  Don't pass negative values
+   * to memcpy.
+   */
+  if (count > 0)
+    {
+      memcpy(stackbuf, internal->data + state->state, count * sizeof(id));
+      state->state += count;
+    }
+  else
+    {
+      count = 0;
+    }
+  state->itemsPtr = stackbuf;
+  return count;
+} 
+
 - (void) dealloc
 {
   if (_internal)
@@ -489,19 +526,26 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 {
   if (internal->size > 0)
     {
+      internal->version++;
       RELEASE(heap_pop(internal));
+      internal->version++;
     }
 }
 
 - (void) empty
 {
-  size_t	i;
-
-  for (i = 0; i < internal->size; i++)
+  if (internal->size)
     {
-      DESTROY(internal->data[i]);
+      size_t	i;
+
+      internal->version++;
+      for (i = 0; i < internal->size; i++)
+	{
+	  DESTROY(internal->data[i]);
+	}
+      internal->size = 0;
+      internal->version++;
     }
-  internal->size = 0;
 }
 
 - (instancetype) init
@@ -546,7 +590,9 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 {
   if (internal->size > 0)
     {
+      internal->version++;
       RELEASE(heap_pop(internal));
+      internal->version++;
     }
   if (0 == internal->size)
     {
@@ -566,21 +612,33 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 
 - (id) pop
 {
-  return AUTORELEASE(heap_pop(internal));
+  id	result;
+
+  internal->version++;
+  result = AUTORELEASE(heap_pop(internal));
+  internal->version++;
+  return result;
 }
 
 - (id) popRetained
 {
-  return heap_pop(internal);
+  id	result;
+
+  internal->version++;
+  result = heap_pop(internal);
+  internal->version++;
+  return result;
 }
 
 - (BOOL) push: (id)obj
 {
   if (obj != nil)
     {
+      internal->version++;
       if (heap_push(internal, obj))
 	{
 	  RETAIN(obj);
+	  internal->version++;
 	  return YES;
 	}
     }
@@ -600,9 +658,11 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
 	      return YES;
 	    }
 	}
+      internal->version++;
       if (heap_push(internal, obj))
 	{
 	  RETAIN(obj);
+	  internal->version++;
 	  return YES;
 	}
     }
@@ -617,7 +677,9 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
     {
       if ([obj isEqual: internal->data[index]])
         {
+	  internal->version++;
           RELEASE(heap_remove(internal, index));
+	  internal->version++;
 	}
     }
 }
@@ -630,7 +692,9 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
     {
       if (obj == internal->data[index])
         {
+	  internal->version++;
           RELEASE(heap_remove(internal, index));
+	  internal->version++;
 	}
     }
 }
@@ -644,6 +708,7 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
     {
       if (obj == internal->data[index])
         {
+	  internal->version++;
 	  if (nil == found)
 	    {
               found = heap_remove(internal, index);
@@ -657,6 +722,7 @@ heap_sorted(MinHeapInternal *h, id *values, size_t count)
   if (found)
     {
       heap_push(internal, found);
+      internal->version++;
     }
   return found;
 }

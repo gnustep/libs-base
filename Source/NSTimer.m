@@ -295,29 +295,7 @@
    */
   if (NO == _invalidated)
     {
-      if ((id)_block != nil)
-        {
-          GSTimerBlock	block;
-
-          /* We retain the block so it won't be deallocated while we are
-           * calling it (if this timer gets invalidated while we are firing).
-           */
-          block = (GSTimerBlock)RETAIN((id)_block);
-
-          NS_DURING
-            {
-              CALL_NON_NULL_BLOCK(block, self);
-            }
-          NS_HANDLER
-            {
-              NSLog(@"*** NSTimer ignoring exception '%@' (reason '%@') "
-                @"raised during posting of timer with block",
-                [localException name], [localException reason]);
-            }
-          NS_ENDHANDLER
-          RELEASE((id)block);
-        }
-      else
+      if (_target)
         {
           id	target;
 
@@ -326,7 +304,7 @@
            */
           target = RETAIN(_target);
 
-          if (_selector == 0)
+          if (0 == _selector)
             {
               NS_DURING
                 {
@@ -348,7 +326,18 @@
             {
               NS_DURING
                 {
-                  [target performSelector: _selector withObject: self];
+		  if (_perform)
+		    {
+		      /* Special case ... if the flag is set to say that
+		       * this is a delayed perform (see NSObject.h) we
+		       * pass the user info as the argument to the selector
+		       */
+		      [target performSelector: _selector withObject: _info];
+		    }
+		  else
+		    {
+		      [target performSelector: _selector withObject: self];
+		    }
                 }
               NS_HANDLER
                 {
@@ -361,6 +350,28 @@
               NS_ENDHANDLER
 	    }
           RELEASE(target);
+        }
+      else if ((id)_block != nil)
+        {
+          GSTimerBlock	block;
+
+          /* We retain the block so it won't be deallocated while we are
+           * calling it (if this timer gets invalidated while we are firing).
+           */
+          block = (GSTimerBlock)RETAIN((id)_block);
+
+          NS_DURING
+            {
+              CALL_NON_NULL_BLOCK(block, self);
+            }
+          NS_HANDLER
+            {
+              NSLog(@"*** NSTimer ignoring exception '%@' (reason '%@') "
+                @"raised during posting of timer with block",
+                [localException name], [localException reason]);
+            }
+          NS_ENDHANDLER
+          RELEASE((id)block);
         }
 
       if (_repeats == NO)
@@ -474,3 +485,45 @@
 }
 
 @end
+
+@implementation	NSTimer (DelayedPerform)
+
+/* For timers which are configured to perform selectors after a delay,
+ * we can cancel (invalidate the timer) either by object alone or by
+ * target object in conmination with a selector and its argument.
+ */
+- (void) cancelPerformTarget: (id)object
+                    selector: (SEL)selector
+                         arg: (id)arg
+{
+  if (_perform && _target == object)
+    {
+      if (NULL == selector
+	|| (_selector == selector && _info == arg))
+	{
+	  [self invalidate];
+	}
+    }
+}
+
+- (id) initWithDelay: (NSTimeInterval)delay
+	      target: (id)object
+	    selector: (SEL)selector
+		 arg: (id)obj
+{
+  NSDate	*fd = [[NSDate alloc] initWithTimeIntervalSinceNow: delay];
+
+  if (nil != (self = [self initWithFireDate: fd
+				   interval: 0.0
+				     target: object
+				   selector: selector
+				   userInfo: obj
+				    repeats: NO]))
+    {
+      _perform = YES;
+    }
+  RELEASE(fd);
+  return self;
+}
+@end
+
