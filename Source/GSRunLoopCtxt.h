@@ -137,6 +137,10 @@ typedef struct {
   GSIMapTable		oldPortMap;	/** Handle to port in watchers. */
   unsigned		maxPerformers;
   unsigned		maxWatchers;
+#if	defined(_WIN32)
+  NSMapTable            *handleMap;	/** Maps handles to events.	*/
+  NSMapTable            *winMsgMap;	/** Maps messages to events.	*/
+#else
 #ifdef  HAVE_POLL_F
   struct pollInfo {
     struct pollfd 	*pollfds;
@@ -145,6 +149,7 @@ typedef struct {
     int			*index;		/** Map fd to pollfds index.	*/
     unsigned		limit;		/** Highest file descriptor.	*/
   } ss;					/** System Specific information	*/
+#endif
 #endif
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;

@@ -31,7 +31,6 @@ SUBPROJECT_NAME = win32
 
 win32_OBJC_FILES =\
 	GSFileHandle.m \
-	GSRunLoopCtxt.m \
 	NSMessagePort.m \
 	NSMessagePortNameServer.m \
 	NSStream.m \

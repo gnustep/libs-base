@@ -934,7 +934,11 @@ static NSArray  *keys = nil;
                   [del stream: istream issuer: issuer owner: owner];
                 }
 	      handle = [ostream _loopID];
+#if	defined(_WIN32)
+	      [NSRunLoop signalEvent: handle type: ET_HANDLE with: handle];
+#else
 	      [NSRunLoop signalEvent: handle type: ET_WDESC with: handle];
+#endif
             }
         }
       else
@@ -1142,9 +1146,15 @@ static NSArray  *keys = nil;
     }
   else if (result >= 0 && [session pending] > 0)
     {
+#if	defined(_WIN32)
+      [NSRunLoop signalEvent: [istream _loopID]
+                        type: ET_HANDLE
+                        with: [istream _loopID]];
+#else
       [NSRunLoop signalEvent: [istream _loopID]
                         type: ET_RDESC
                         with: [istream _loopID]];
+#endif
     }
   [self _endCall];
   return result;

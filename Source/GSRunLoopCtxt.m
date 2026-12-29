@@ -270,6 +270,55 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 
 - (void) clearWatcher: (void*)data type: (RunLoopEventType)type
 {
+#if	defined(_WIN32)
+  HANDLE handle;
+
+  switch (type)
+    {
+      case ET_HANDLE:
+        handle = (HANDLE)(size_t)data;
+        NSMapRemove(handleMap, (void*)handle);
+        break;
+
+      case ET_RPORT:
+        /*
+         * A port can have multiple socket handles.
+         * Remove each handle associated with this port.
+         */
+        {
+          GSRunLoopWatcher *watcher;
+          NSMapEnumerator enumerator;
+          void *key;
+
+          enumerator = NSEnumerateMapTable(handleMap);
+
+          while (NSNextMapEnumeratorPair(&enumerator,
+                                         &key, (void**)&watcher))
+            {
+              if (watcher->type == ET_RPORT
+                  && watcher->data == data)
+                {
+                  NSMapRemove(handleMap, key);
+                }
+            }
+
+          NSEndMapTableEnumeration(&enumerator);
+        }
+        break;
+
+      case ET_WINMSG:
+        handle = (HANDLE)(size_t)data;
+        NSMapRemove(winMsgMap, (void*)handle);
+        break;
+
+      case ET_TRIGGER:
+        break;
+
+      default:
+        break;
+    }
+
+#else
   int	fd = (int)(intptr_t)data;
 
   switch (type)
@@ -292,13 +341,19 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
       case ET_RPORT: 
 	break;
     }
+#endif
 }
 
 - (void) dealloc
 {
+#if	defined(_WIN32)
+  if (handleMap) DESTROY(handleMap);
+  if (winMsgMap) DESTROY(winMsgMap);
+#else
 #ifdef  HAVE_POLL_F
   if (ss.pollfds) NSZoneFree(NSDefaultMallocZone(), ss.pollfds);
   if (ss.index) NSZoneFree(NSDefaultMallocZone(), ss.index);
+#endif
 #endif
   GSIArrayEmpty(performers);
   NSZoneFree(performers->zone, (void*)performers);
@@ -444,10 +499,17 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
       GSIMapInitWithZoneAndCapacity(portMap, z, 8);
       oldPortMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
       GSIMapInitWithZoneAndCapacity(oldPortMap, z, 8);
+#if	defined(_WIN32)
+      handleMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+	[self watcherCallbacks], 0);
+      winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+	[self watcherCallbacks], 0);
+#endif
     }
   return self;
 }
 
+#if	defined(HAVE_POLL_F)
 static void
 addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   struct pollInfo *poll, BOOL debug)
@@ -483,21 +545,393 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     }
   if (port_fd_array != port_fd_buffer) free(port_fd_array);
 }
+#endif
 
 - (BOOL) pollUntil: (int64_t)microseconds
 {
-#ifdef  HAVE_POLL_F
   GSRunLoopThreadInfo   *threadInfo = loop->threadInfo;
-  GSRLEvents	*events = loop->events;
+  GSRLEvents            *events = loop->events;
+  BOOL                  immediate = NO;
+  BOOL			fired = NO;
+  BOOL			debug = GSDebugSet(@"NSRunLoop");
+
+#if	defined(_WIN32)
+  GSRunLoopCtxt         *common = nil;
+  NSMapEnumerator       hEnum;
+  GSRunLoopWatcher      *watcher;
+  HANDLE                handleArray[MAXIMUM_WAIT_OBJECTS];
+  HANDLE                handle;
+  unsigned              modeCount;
+  unsigned              commonCount;
+  unsigned              count;
+  unsigned              i;
+  unsigned              special = 0;
+  unsigned              numHandles;
+  unsigned              numWinMsgs;
+  unsigned              waitTimeout;
+  DWORD                 waitReturn;
+  MSG                   msg;
+#if GS_USE_LIBDISPATCH_RUNLOOP
+  void                  *dispatch = NULL;
+#endif
+
+  if (debug)
+    {
+      NSLog(@"-pollUntil: %"PRId64"us entered for %@",
+        microseconds, mode);
+    }
+
+  /*
+   * Create temporary maps for the handles and window messages
+   * registered in this polling operation.
+   */
+  handleMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+    [self watcherCallbacks], 0);
+
+  winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+    [self watcherCallbacks], 0);
+
+  /*
+   * Calculate the Windows wait timeout.
+   */
+  if (microseconds < 0)
+    {
+      waitTimeout = INFINITE;
+    }
+  else if (microseconds / 1000 >= INT_MAX)
+    {
+      waitTimeout = INT_MAX;
+    }
+  else
+    {
+      waitTimeout = (DWORD)(microseconds / 1000);
+      if (microseconds % 1000 != 0)
+        {
+          waitTimeout++;
+        }
+    }
+
+  /*
+   * Common-mode watchers must be included when appropriate.
+   */
+  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
+    {
+      common = loop->contexts[1];
+      commonCount = GSIArrayCount(common->watchers);
+    }
+  else
+    {
+      commonCount = 0;
+    }
+
+  modeCount = GSIArrayCount(watchers);
+
+#if GS_USE_LIBDISPATCH_RUNLOOP
+  if (loop->isMainThread && loop->dispatchHandle != NULL
+    && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
+    {
+      dispatch = loop->dispatchHandle;
+    }
+#endif
+
+  /*
+   * The thread event is always included.
+   * The dispatch handle is included when applicable.
+   */
+  handleArray[special++] = threadInfo->event;
+#if GS_USE_LIBDISPATCH_RUNLOOP
+  if (dispatch != NULL)
+    {
+      handleArray[special++] = dispatch;
+    }
+#endif
+
+  numHandles = special;
+  numWinMsgs = 0;
+
+  /*
+   * Build the Windows handle and message maps.
+   */
+  i = modeCount + commonCount;
+
+  while (i-- > 0)
+    {
+      GSIArray table;
+      unsigned pos;
+      GSRunLoopWatcher *info;
+
+      if (i >= modeCount)
+        {
+          table = common->watchers;
+          pos = i - modeCount;
+        }
+      else
+        {
+          table = watchers;
+          pos = i;
+        }
+
+      info = GSIArrayItemAtIndex(table, pos).obj;
+
+      if (info->_invalidated)
+        {
+          GSIArrayRemoveItemAtIndex(table, pos);
+          continue;
+        }
+
+      switch (info->type)
+        {
+          case ET_TRIGGER:
+            immediate = YES;
+            break;
+
+          case ET_HANDLE:
+            handle = (HANDLE)(size_t)info->data;
+            NSMapInsert(handleMap, handle, info);
+            numHandles++;
+            break;
+
+          case ET_RPORT:
+            {
+              id port = info->receiver;
+              NSInteger portSize = FDCOUNT;
+              NSInteger portCount = FDCOUNT;
+              NSInteger portBuffer[FDCOUNT];
+              NSInteger *portArray = portBuffer;
+
+              [port getFds: portArray count: &portCount];
+
+              while (portCount > portSize)
+                {
+                  if (portArray != portBuffer)
+                    {
+                      free(portArray);
+                    }
+
+                  portSize = portCount;
+                  portCount = portSize;
+                  portArray = malloc(sizeof(NSInteger) * portSize);
+
+                  [port getFds: portArray count: &portCount];
+                }
+
+              while (portCount-- > 0)
+                {
+                  handle = (HANDLE)(size_t)portArray[portCount];
+
+                  NSMapInsert(handleMap, handle, info);
+                  numHandles++;
+                }
+
+              if (portArray != portBuffer)
+                {
+                  free(portArray);
+                }
+            }
+            break;
+
+          case ET_WINMSG:
+            handle = (HANDLE)(size_t)info->data;
+            NSMapInsert(winMsgMap, handle, info);
+            numWinMsgs++;
+            break;
+
+          default:
+            break;
+        }
+    }
+
+  /*
+   * Tasks and notifications may require an immediate return.
+   */
+  if (GSPrivateCheckTasks()
+      || GSPrivateNotifyMore(mode)
+      || immediate)
+    {
+      waitTimeout = 0;
+    }
+
+  /*
+   * Windows has a maximum number of handles which can be
+   * waited upon simultaneously.
+   */
+  if (numHandles > MAXIMUM_WAIT_OBJECTS)
+    {
+      NSLog(@"Too many handles to wait for: %u", numHandles);
+      numHandles = MAXIMUM_WAIT_OBJECTS;
+    }
+
+  count = numHandles - special;
+
+  /*
+   * Populate the handle array.
+   */
+  if (count > 0)
+    {
+      i = special;
+      hEnum = NSEnumerateMapTable(handleMap);
+
+      while (i < numHandles
+          && NSNextMapEnumeratorPair(&hEnum,
+            (void **)&handle, (void **)&watcher))
+        {
+          handleArray[i++] = handle;
+        }
+
+      NSEndMapTableEnumeration(&hEnum);
+    }
+
+  /*
+   * Clear existing Windows messages before waiting.
+   * MsgWaitForMultipleObjects only wakes for new messages.
+   */
+  if (numWinMsgs > 0)
+    {
+      while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+        {
+          handle = msg.hwnd;
+          watcher = NSMapGet(winMsgMap, handle);
+
+          if (watcher == nil || watcher->_invalidated)
+            {
+              watcher = NSMapGet(winMsgMap, 0);
+            }
+
+          if (watcher != nil && watcher->_invalidated == NO)
+            {
+              GS_MUTEX_LOCK(events->lock);
+              GSPrivateEventSignal(events,
+                ET_WINMSG, watcher->data, &msg, debug);
+              GS_MUTEX_UNLOCK(events->lock);
+
+              [self firedReady];
+            }
+          else
+            {
+              TranslateMessage(&msg);
+              DispatchMessage(&msg);
+            }
+        }
+    }
+
+  /*
+   * Wait for Windows handles and/or messages.
+   */
+  if (waitTimeout != 0)
+    {
+      loop->isWaiting = YES;
+    }
+
+  if (numWinMsgs > 0)
+    {
+      waitReturn = MsgWaitForMultipleObjects(
+        numHandles, handleArray, NO, waitTimeout, QS_ALLINPUT);
+    }
+  else
+    {
+      waitReturn = WaitForMultipleObjects(
+        numHandles, handleArray, NO, waitTimeout);
+    }
+
+  loop->isWaiting = NO;
+
+  /*
+   * Handle wait errors.
+   */
+  if (waitReturn == WAIT_FAILED)
+    {
+      NSLog(@"Windows wait failed in -pollUntil: %@", [NSError _last]);
+
+      NSFreeMapTable(handleMap);
+      NSFreeMapTable(winMsgMap);
+
+      return NO;
+    }
+
+  /*
+   * Process Windows messages.
+   */
+  if (numWinMsgs > 0
+      && waitReturn == WAIT_OBJECT_0 + numHandles)
+    {
+      while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+        {
+          handle = msg.hwnd;
+          watcher = NSMapGet(winMsgMap, handle);
+
+          if (watcher == nil || watcher->_invalidated)
+            {
+              watcher = NSMapGet(winMsgMap, 0);
+            }
+
+          if (watcher != nil && watcher->_invalidated == NO)
+            {
+              GS_MUTEX_LOCK(events->lock);
+              GSPrivateEventSignal(events,
+                ET_WINMSG, watcher->data, &msg, debug);
+              GS_MUTEX_UNLOCK(events->lock);
+
+              fired |= [self firedReady];
+            }
+          else
+            {
+              TranslateMessage(&msg);
+              DispatchMessage(&msg);
+            }
+        }
+    }
+
+  /*
+   * Process a signalled handle.
+   */
+  else if (waitReturn >= WAIT_OBJECT_0
+      && waitReturn < WAIT_OBJECT_0 + numHandles)
+    {
+      i = waitReturn - WAIT_OBJECT_0;
+      handle = handleArray[i];
+
+      if (handle == threadInfo->event)
+        {
+          if (debug)
+            {
+              NSLog(@"Run loop thread awakened");
+            }
+
+          [threadInfo reset];
+          [threadInfo fire];
+        }
+#if GS_USE_LIBDISPATCH_RUNLOOP
+      else if (dispatch != NULL && handle == dispatch)
+        {
+          GSPrivateDispatchDrain(dispatch);
+        }
+#endif
+      else
+        {
+          watcher = NSMapGet(handleMap, handle);
+
+          if (watcher != nil && watcher->_invalidated == NO)
+            {
+              RunLoopEventType type = watcher->type;
+
+              GS_MUTEX_LOCK(events->lock);
+
+              GSPrivateEventSignal(events,
+                type, watcher->data, handle, debug);
+
+              GS_MUTEX_UNLOCK(events->lock);
+            }
+        }
+    }
+
+#else	/* _WIN32 */
+#ifdef  HAVE_POLL_F
   GSRunLoopCtxt	*ctxts[2];
   GSIMapTable	map;
   int		milliseconds;
   int		poll_return;
   unsigned	contextIndex;
   unsigned	i;
-  BOOL		immediate = NO;
-  BOOL		fired;
-  BOOL		debug = GSDebugSet(@"NSRunLoop");
 
   if (debug)
     {
@@ -804,6 +1238,9 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	}
       GS_MUTEX_UNLOCK(events->lock);
     }
+#endif
+#endif	/* _WIN32 */
+
   /* FOR ASAP notification we notify after the poll, and the -firedReady
    * method will also notify after each signalled event fires.
    */
@@ -811,29 +1248,19 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   fired = [self firedReady];
   if (fired)
     {
-      while ([self firedReady]) ;
-    }
-  if (fired)
-    {
-      if (debug)
-	{
-	  NSLog(@"-pollUntil: %"PRId64"us within: %@ returns YES.\n",
-	    microseconds, mode);
-	}
-      return YES;
-    }
-  else
-    {
-      if (debug)
-	{
-	  NSLog(@"-pollUntil: %"PRId64"us within: %@ returns NO.\n",
-	    microseconds, mode);
-	}
-      return NO;
+      while ([self firedReady])
+        {
+          // Drain all immediately available events.
+        }
     }
 
-#endif
-  return NO;
+  if (debug)
+    {
+      NSLog(@"-pollUntil: %"PRId64"us returns %@",
+        microseconds, fired ? @"YES" : @"NO");
+    }
+
+  return fired;
 }
 
 - (BOOL) runnable
