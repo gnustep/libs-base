@@ -107,7 +107,6 @@ typedef struct {
   NSThread              *currentThread;         /* Our thread, not retained */
   GSRunLoopThreadInfo   *threadInfo;		/* Not retained */
   GSRunLoopCtxt         *currentContext;        /* Not retained */
-  GSRunLoopCtxt         *savedContext;          /* Not retained */
 
   gs_mutex_t		performersLock;		/* Protect performers loop */
   GSIArray              performers;     	/* Actions to be performed */

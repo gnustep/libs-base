@@ -378,11 +378,12 @@ consolidateTimers(GSRLInternal *loop)
 /* Function to handle starting running in a (possibly new) mode.
  * Raises an exception if the supplied mode is not valid or if the
  * loop is started in the wrong thread.
+ * Records context before the call in the location pointed to by savedPtr.
  * Must be matched by a call to runRestore() unless it fails (raising
- * an exception or returnning nil) in which case it musyt not.
+ * an exception or returning NO) in which case it must not.
  */
-static GSRunLoopCtxt*
-runStart(GSRLInternal *loop, NSString *mode)
+static BOOL
+runStart(GSRLInternal *loop, NSString *mode, GSRunLoopCtxt **savedPtr)
 {
   GSRunLoopCtxt	*context;
   NSThread	*thread = GSCurrentThread();
@@ -408,43 +409,46 @@ runStart(GSRLInternal *loop, NSString *mode)
 	}
     }
 
+  *savedPtr = loop->currentContext;
   context = contextForMode(loop, mode);
-  if ([context runnable])
+  if (NO == [context runnable])
     {
-      if (context != loop->currentContext)
-	{
-	  loop->savedContext = loop->currentContext;
-	  loop->currentContext = context;
-	  GS_MUTEX_LOCK(loop->timersLock);
-	  consolidateTimers(loop);
-	  GS_MUTEX_UNLOCK(loop->timersLock);
-	  if (nil == loop->currentThread)
-	    {
-	      loop->currentThread = thread;
-	      loop->threadInfo = GSRunLoopInfoForThread(thread);
-	      loop->isMainThread = [thread isMainThread];
-#if	GS_USE_LIBDISPATCH_RUNLOOP
-	      if (loop->isMainThread)
-		{
-		  loop->dispatchHandle = GSPrivateDispatchHandle();
-		}
-#endif
-	    }
-	}
-    }
-  else
-    {
-      context = nil;
+      return NO;
     }
 
-  return context;
+  if (context != loop->currentContext)
+    {
+      /* Things that need to be done only if the mode changed.
+       */
+      loop->currentContext = context;
+      if (nil == loop->currentThread)
+	{
+	  loop->currentThread = thread;
+	  loop->threadInfo = GSRunLoopInfoForThread(thread);
+	  loop->isMainThread = [thread isMainThread];
+#if	GS_USE_LIBDISPATCH_RUNLOOP
+	  if (loop->isMainThread)
+	    {
+	      loop->dispatchHandle = GSPrivateDispatchHandle();
+	    }
+#endif
+	}
+      GS_MUTEX_LOCK(loop->timersLock);
+      consolidateTimers(loop);
+      GS_MUTEX_UNLOCK(loop->timersLock);
+    }
+  return YES;
 }
 
 static inline void
-runRestore(GSRLInternal *loop)
+runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 {
-  loop->currentContext = loop->savedContext;
-  loop->savedContext = nil;
+  if (context != loop->currentContext)
+    {
+      /* Things that need to be done only if the mode changed.
+       */
+      loop->currentContext = context;
+    }
 }
 
 
@@ -1441,25 +1445,25 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  */
 - (NSDate*) limitDateForMode: (NSString*)mode
 {
-  GSRunLoopCtxt		*context = runStart(myvars, mode);
+  GSRunLoopCtxt		*saved;
   NSDate		*when = nil;
 
-  if (context)
+  if (runStart(myvars, mode, &saved))
     {
       NS_DURING
 	{
-          when = [self _limitDateForContext: context];
+          when = [self _limitDateForContext: myvars->currentContext];
 	}
       NS_HANDLER
 	{
-	  runRestore(myvars);
+	  runRestore(myvars, saved);
 	  [localException raise];
 	}
       NS_ENDHANDLER
 
       NSDebugMLLog(@"NSRunLoop", @"limit date %f in %@",
 	nil == when ? 0.0 : [when timeIntervalSinceReferenceDate], mode);
-      runRestore(myvars);
+      runRestore(myvars, saved);
     }
   return when;
 }
@@ -1477,17 +1481,19 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 		 beforeDate: (NSDate*)limit_date
 {
   CREATE_AUTORELEASE_POOL(arp);
-  GSRunLoopCtxt		*context = runStart(myvars, mode);
+  GSRunLoopCtxt		*saved;
+  GSRunLoopCtxt		*context;
   NSTimeInterval	start = 0;
   NSTimeInterval	ti = 0;
   int64_t		timeout_us;
   BOOL          	debug;
 
-  if (nil == context)
+  if (NO == runStart(myvars, mode, &saved))
     {
       RELEASE(arp);
       return;
     }
+  context = myvars->currentContext;
 
   debug = GSDebugSet(@"NSRunLoop");
   if (debug)
@@ -1559,11 +1565,11 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       /* See if any timers should have fired while we were accepting input.
        */
       [self _limitDateForContext: context];
-      runRestore(myvars);
+      runRestore(myvars, saved);
     }
   NS_HANDLER
     {
-      runRestore(myvars);
+      runRestore(myvars, saved);
       [localException raise];
     }
   NS_ENDHANDLER
@@ -1583,14 +1589,16 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 - (BOOL) runMode: (NSString*)mode beforeDate: (NSDate*)date
 {
   CREATE_AUTORELEASE_POOL(arp);
-  GSRunLoopCtxt		*context = runStart(myvars, mode);
+  GSRunLoopCtxt		*saved;
+  GSRunLoopCtxt		*context;
   NSDate		*d;
 
-  if (nil == context)
+  if (NO == runStart(myvars, mode, &saved))
     {
       RELEASE(arp);
       return NO;
     }
+  context = myvars->currentContext;
 
   /* Process any pending notifications.
    */
@@ -1608,7 +1616,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
        * system events such as libdispatch or inter-thread messaging,
        * and we are not supposed to be handling them at this point.
        */
-      runRestore(myvars);
+      runRestore(myvars, saved);
       RELEASE(arp);
       return NO;
     }
@@ -1629,7 +1637,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       RELEASE(d);
     }
 
-  runRestore(myvars);
+  runRestore(myvars, saved);
   RELEASE(arp);
   return YES;
 }
