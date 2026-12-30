@@ -1745,7 +1745,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
   else if (type == ET_EDESC) t = @"edesc";
 #endif
   else if (type == ET_RPORT) t = @"rport";
-  else if (type == ET_TRIGGER) t = @"rport";
+  else if (type == ET_TRIGGER) t = @"trigger";
   else t = @"unknown";
 
   return t;
