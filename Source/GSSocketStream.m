@@ -2193,6 +2193,33 @@ setNonBlocking(SOCKET fd)
     }
 }
 
+#if	defined(_WIN32)
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  [super _setRunLoopEventScheduled: scheduled];
+  if (_sock != INVALID_SOCKET)
+    {
+      if (scheduled == YES && _loopID != WSA_INVALID_EVENT)
+        {
+          WSAEventSelect(_sock, _loopID, FD_ALL_EVENTS);
+        }
+      else if (scheduled == NO && _sibling != nil
+        && [_sibling _isOpened]
+        && [_sibling _loopID] != WSA_INVALID_EVENT)
+        {
+          /* Transfer socket event notification to the sibling stream if it
+           * is still open so its watcher in the run loop receives events.
+           */
+          BOOL sibHasUnhandled = ([_sibling _unhandledData] == YES);
+          if (sibHasUnhandled == NO)
+            {
+              WSAEventSelect(_sock, [_sibling _loopID], FD_ALL_EVENTS);
+            }
+        }
+    }
+}
+#endif
+
 - (BOOL) _setSocketAddress: (NSString*)address
                       port: (NSInteger)port
                     family: (NSInteger)family
@@ -2693,6 +2720,7 @@ setNonBlocking(SOCKET fd)
 	  if (getReturn >= 0 && error == 0
 	    && (events.lNetworkEvents & FD_CONNECT))
 	    { // finish up the opening
+	      events.lNetworkEvents ^= FD_CONNECT;
 	      _passive = YES;
 	      [self open];
 	      // notify sibling
@@ -2742,10 +2770,11 @@ setNonBlocking(SOCKET fd)
 	  if (events.lNetworkEvents & FD_READ)
 	    {
 	      [self _setStatus: NSStreamStatusOpen];
-	      while ([self hasBytesAvailable]
+	      if (([self hasBytesAvailable] || _handler != nil)
 		&& [self _unhandledData] == NO)
 		{
 	          [self _sendEvent: NSStreamEventHasBytesAvailable];
+	          [self _updateRunLoopEventScheduled];
 		}
 	    }
 
@@ -2753,10 +2782,11 @@ setNonBlocking(SOCKET fd)
 	    {
 	      [self _setClosing: YES];
 	      [_sibling _setClosing: YES];
-	      while ([self hasBytesAvailable]
+	      if (([self hasBytesAvailable] || _handler != nil)
 		&& [self _unhandledData] == NO)
 		{
 		  [self _sendEvent: NSStreamEventHasBytesAvailable];
+		  [self _updateRunLoopEventScheduled];
 		}
 	    }
 	  if (events.lNetworkEvents == 0)
@@ -3241,20 +3271,22 @@ setNonBlocking(SOCKET fd)
 	  if (events.lNetworkEvents & FD_READ)
 	    {
 	      [_sibling _setStatus: NSStreamStatusOpen];
-	      while ([_sibling hasBytesAvailable]
+	      if (([_sibling hasBytesAvailable] || _handler != nil)
 		&& [_sibling _unhandledData] == NO)
 		{
 	          [_sibling _sendEvent: NSStreamEventHasBytesAvailable];
+	          [_sibling _updateRunLoopEventScheduled];
 		}
 	    }
 	  if (events.lNetworkEvents & FD_CLOSE)
 	    {
 	      [self _setClosing: YES];
 	      [_sibling _setClosing: YES];
-	      while ([_sibling hasBytesAvailable]
+	      if (([_sibling hasBytesAvailable] || _handler != nil)
 		&& [_sibling _unhandledData] == NO)
 		{
 		  [_sibling _sendEvent: NSStreamEventHasBytesAvailable];
+		  [_sibling _updateRunLoopEventScheduled];
 		}
 	    }
 	  if (events.lNetworkEvents == 0)

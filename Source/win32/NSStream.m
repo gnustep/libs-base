@@ -501,6 +501,12 @@
       myStatus = [self _check];
     }
 
+  if (myStatus == NSStreamStatusOpen && length == 0 && offset == 0 && hadEOF)
+    {
+      [self _setStatus: NSStreamStatusAtEnd];
+      myStatus = NSStreamStatusAtEnd;
+    }
+
   if (myStatus == NSStreamStatusAtEnd)
     {
       myEvent = NSStreamEventEndEncountered;
@@ -865,6 +871,43 @@
 - (void) _setSibling: (GSPipeInputStream*)s
 {
   _sibling = s;
+}
+
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  NSMapEnumerator	enumerator;
+  NSRunLoop		*loop;
+  NSMutableArray	*modes;
+  RunLoopEventType	evType;
+
+  if (_currentStatus == NSStreamStatusWriting)
+    {
+      evType = ET_HANDLE;
+    }
+  else
+    {
+      /* When not waiting on overlapped WriteFile, trigger immediately
+       * so the delegate gets NSStreamEventHasSpaceAvailable.
+       */
+      evType = ET_TRIGGER;
+    }
+
+  enumerator = NSEnumerateMapTable(_loops);
+  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
+    (void**)&modes))
+    {
+      NSUInteger	i = [modes count];
+
+      while (i-- > 0)
+	{
+	  [loop _setEventScheduled: [self _loopID]
+                              type: evType
+                           watcher: self
+                         scheduled: scheduled
+                           forMode: [modes objectAtIndex: i]];
+	}
+    }
+  NSEndMapTableEnumeration(&enumerator);
 }
 
 - (void) _dispatch
@@ -1441,6 +1484,40 @@ done:
       [outs _setSibling: ins];
       *outputStream = outs;
     }
+}
+
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  NSMapEnumerator	enumerator;
+  NSRunLoop		*loop;
+  NSMutableArray	*modes;
+  RunLoopEventType	evType;
+
+  if (_currentStatus == NSStreamStatusOpening)
+    {
+      evType = ET_HANDLE;
+    }
+  else
+    {
+      evType = ET_TRIGGER;
+    }
+
+  enumerator = NSEnumerateMapTable(_loops);
+  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
+    (void**)&modes))
+    {
+      NSUInteger	i = [modes count];
+
+      while (i-- > 0)
+	{
+	  [loop _setEventScheduled: [self _loopID]
+                              type: evType
+                           watcher: self
+                         scheduled: scheduled
+                           forMode: [modes objectAtIndex: i]];
+	}
+    }
+  NSEndMapTableEnumeration(&enumerator);
 }
 
 - (void) _dispatch
