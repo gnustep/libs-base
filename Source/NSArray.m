@@ -2507,7 +2507,7 @@ compare(id elem1, id elem2, void* context)
 - (void) removeObjectsAtIndexes: (NSIndexSet *)indexes
 {
   NSUInteger count = [indexes count];
-  NSUInteger indexArray[count];
+  GS_BEGINITEMBUF(indexArray, count, NSUInteger);
 
   [indexes getIndexes: indexArray
              maxCount: count
@@ -2515,6 +2515,7 @@ compare(id elem1, id elem2, void* context)
 
   [self removeObjectsFromIndices: indexArray
                       numIndices: count];
+  GS_ENDITEMBUF();
 }
 
 /**
