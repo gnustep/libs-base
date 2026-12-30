@@ -148,26 +148,35 @@ static GSRLEvents	sharedEvents;	// shared between all run loops
 static NSString *
 timestamp(NSDate *date)
 {
-  static NSDateFormatter	*formatter = nil;
-
-  if (nil == formatter)
+  if (nil == date)
     {
-      NSDateFormatter	*f;
-      NSLocale		*l;
-      NSTimeZone	*z;
-
-      l = [[NSLocale alloc] initWithLocaleIdentifier: @"en_US_POSIX"];
-      z = [NSTimeZone timeZoneForSecondsFromGMT: 0];
-
-      f = [[NSDateFormatter alloc] init];
-      [f setLocale: l];
-      [f setTimeZone: z];
-      [f setDateFormat: @"yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'"];
-      RELEASE(l);
-      formatter = f;
+      return @"(null)";
     }
-  if (nil == date) return @"(null)";
-  return [formatter stringFromDate: date];
+  else
+    {
+      static gs_mutex_t 	myLock = GS_MUTEX_INIT_STATIC;
+      static NSDateFormatter	*formatter = nil;
+
+      GS_MUTEX_LOCK(myLock);
+      if (nil == formatter)
+	{
+	  NSDateFormatter	*f;
+	  NSLocale		*l;
+	  NSTimeZone	*z;
+
+	  l = [[NSLocale alloc] initWithLocaleIdentifier: @"en_US_POSIX"];
+	  z = [NSTimeZone timeZoneForSecondsFromGMT: 0];
+
+	  f = [[NSDateFormatter alloc] init];
+	  [f setLocale: l];
+	  [f setTimeZone: z];
+	  [f setDateFormat: @"yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'"];
+	  RELEASE(l);
+	  formatter = f;
+	}
+      GS_MUTEX_UNLOCK(myLock);
+      return [formatter stringFromDate: date];
+    }
 }
 
 
@@ -1057,7 +1066,6 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 	}
       sharedEvents.handled = 0;
 
-      timestamp(nil);	// Ensure the formatter is initalised
       [self currentRunLoop];
       theFuture = RETAIN([NSDate distantFuture]);
       RELEASE([NSObject leakAt: &theFuture]);
