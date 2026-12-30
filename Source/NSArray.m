@@ -772,6 +772,7 @@ static SEL	rlSel;
 
       [aCoder decodeValueOfObjCType: @encode(unsigned)
 	                         at: &items];
+      [aCoder _checkItemCount: items];
       if (items > 0)
         {
 	  GS_BEGINIDBUF(contents, items);

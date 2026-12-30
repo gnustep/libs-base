@@ -2808,6 +2808,7 @@ failure:
       NSUInteger  l;
 
       [aCoder decodeValueOfObjCType: @encode(NSUInteger) at: &l];
+      [aCoder _checkItemCount: l];
       if (l)
         {
           void *b;

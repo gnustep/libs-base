@@ -238,6 +238,7 @@ static int (*lsanCheck)(void) = __lsan_do_recoverable_leak_check;
        * using the superclass method. Must exactly match superclass. */
       [aCoder decodeValueOfObjCType: @encode(unsigned)
 				 at: &_count];
+      [aCoder _checkItemCount: _count];
       if (_count > 0)
 	{
 	  _contents_array = NSZoneCalloc([self zone], _count, sizeof(id));
@@ -582,6 +583,7 @@ else
 
       [aCoder decodeValueOfObjCType: @encode(unsigned)
 				 at: &count];
+      [aCoder _checkItemCount: count];
       if ((self = [self initWithCapacity: count]) == nil)
 	{
 	  [NSException raise: NSMallocException
@@ -1229,6 +1231,7 @@ else
       GSInlineArray	*a;
 
       [aCoder decodeValueOfObjCType: @encode(unsigned) at: &c];
+      [aCoder _checkItemCount: c];
 #if     GNUSTEP_WITH_ASAN         
       a = (id)NSAllocateObject(GSArrayClass, 0, [self zone]);
       a->_contents_array = (id*)NSZoneMalloc([self zone], c*sizeof(id));

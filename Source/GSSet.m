@@ -241,11 +241,17 @@ static Class	mutableSetClass;
       const char	*type = @encode(id);
 
       (*imp)(aCoder, sel, @encode(unsigned), &count);
+      [aCoder _checkItemCount: count];
 
       GSIMapInitWithZoneAndCapacity(&map, [self zone], count);
       while (count-- > 0)
         {
 	  (*imp)(aCoder, sel, type, &value);
+	  if (value == nil)
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+			  format: @"nil member in archived set"];
+	    }
 	  GSIMapAddKeyNoRetain(&map, (GSIMapKey)value);
 	}
     }
