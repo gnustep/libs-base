@@ -272,13 +272,6 @@
        */
       if ([_sibling _isOpened] == NO)
 	{
-	  if (DisconnectNamedPipe(handle) == 0)
-	    {
-	      if ((errno = GetLastError()) != ERROR_PIPE_NOT_CONNECTED)
-		{
-		  [self _recordError];
-		}
-	    }
 	  if (CloseHandle(handle) == 0)
 	    {
 	      [self _recordError];
@@ -487,6 +480,43 @@
 - (void) _setSibling: (GSPipeOutputStream*)s
 {
   _sibling = s;
+}
+
+- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+{
+  NSMapEnumerator	enumerator;
+  NSRunLoop		*loop;
+  NSMutableArray	*modes;
+  RunLoopEventType	evType;
+
+  if (_currentStatus == NSStreamStatusReading)
+    {
+      evType = ET_HANDLE;
+    }
+  else
+    {
+      /* When not waiting on overlapped ReadFile, trigger immediately if
+       * an event is still needed (e.g. buffered data remaining or EOF).
+       */
+      evType = ET_TRIGGER;
+    }
+
+  enumerator = NSEnumerateMapTable(_loops);
+  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
+    (void**)&modes))
+    {
+      NSUInteger	i = [modes count];
+
+      while (i-- > 0)
+	{
+	  [loop _setEventScheduled: [self _loopID]
+                              type: evType
+                           watcher: self
+                         scheduled: scheduled
+                           forMode: [modes objectAtIndex: i]];
+	}
+    }
+  NSEndMapTableEnumeration(&enumerator);
 }
 
 - (void) _dispatch
@@ -699,14 +729,6 @@
     {
       if ([_sibling _isOpened] == NO)
 	{
-	  if (DisconnectNamedPipe(handle) == 0)
-	    {
-	      if ((errno = GetLastError()) != ERROR_PIPE_NOT_CONNECTED)
-		{
-		  [self _recordError];
-		}
-	      [self _recordError];
-	    }
 	  if (CloseHandle(handle) == 0)
 	    {
 	      [self _recordError];
