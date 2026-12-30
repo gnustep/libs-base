@@ -100,6 +100,7 @@ typedef struct {
   BOOL			isMainThread;		/* Loop is in main thread */
   BOOL			isWaiting;		/* Set while blocking */
   BOOL			isStopped;		/* Set when -stop is used */
+  BOOL			isDebugging;		/* Debug turned on by method */
   void			*dispatchHandle;	/* NULL or libdispatch info */
   uint64_t              commonModeMask;         /* Common modes as mask */
   NSMapTable            *contextMap;            /* Hash lookup by mode */

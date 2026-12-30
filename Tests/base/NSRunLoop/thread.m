@@ -87,6 +87,9 @@
     limitForTimer = 'Y';
   else
     limitForTimer = 'N';
+
+//[[[NSProcessInfo processInfo] debugSet] addObject: @"NSRunLoop"];
+//[loop setDebug: YES];
   end = [NSDate dateWithTimeIntervalSinceNow: 0.2];
   start = [NSDate date];
   if ([loop runMode: NSDefaultRunLoopMode beforeDate: end] == YES)
@@ -97,6 +100,8 @@
     blockForTimer = 'N';
   else
     blockForTimer = 'Y';
+//[[[NSProcessInfo processInfo] debugSet] removeObject: @"NSRunLoop"];
+//[loop setDebug: NO];
 
   end = [NSDate dateWithTimeIntervalSinceNow: 0.2];
   start = [NSDate date];
@@ -108,7 +113,6 @@
   
   [timer invalidate];
 
- // [[[NSProcessInfo processInfo] debugSet] addObject: @"NSRunLoop"];
   fh = [[NSPipe pipe] fileHandleForReading];
   [nc addObserver: self selector:@selector(notified:) 
   	     name: nil object:fh];
@@ -130,7 +134,6 @@
   else
     blockForInput = 'Y';
   [nc removeObserver: self];
-//  [[[NSProcessInfo processInfo] debugSet] removeObject: @"NSRunLoop"];
   LEAVE_POOL
 }
 

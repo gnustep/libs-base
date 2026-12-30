@@ -145,6 +145,31 @@ static uint64_t		RunLoopCommonModesBit = 2;
 static NSDate		*theFuture = nil;
 static GSRLEvents	sharedEvents;	// shared between all run loops
 
+static NSString *
+timestamp(NSDate *date)
+{
+  static NSDateFormatter	*formatter = nil;
+
+  if (nil == formatter)
+    {
+      NSDateFormatter	*f;
+      NSLocale		*l;
+      NSTimeZone	*z;
+
+      l = [[NSLocale alloc] initWithLocaleIdentifier: @"en_US_POSIX"];
+      z = [NSTimeZone timeZoneForSecondsFromGMT: 0];
+
+      f = [[NSDateFormatter alloc] init];
+      [f setLocale: l];
+      [f setTimeZone: z];
+      [f setDateFormat: @"yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'"];
+      RELEASE(l);
+      formatter = f;
+    }
+  if (nil == date) return @"(null)";
+  return [formatter stringFromDate: date];
+}
+
 
 
 /*
@@ -378,14 +403,14 @@ consolidateTimers(GSRLInternal *loop)
 /* Function to handle starting running in a (possibly new) mode.
  * Raises an exception if the supplied mode is not valid or if the
  * loop is started in the wrong thread.
- * Records context before the call in the location pointed to by savedPtr.
- * Must be matched by a call to runRestore() unless it fails (raising
- * an exception or returning NO) in which case it must not.
+ * Returns the context before the call.
+ * Must be matched by a call to runRestore() unless it raises.
  */
-static BOOL
-runStart(GSRLInternal *loop, NSString *mode, GSRunLoopCtxt **savedPtr)
+static GSRunLoopCtxt *
+runStart(GSRLInternal *loop, NSString *mode)
 {
   GSRunLoopCtxt	*context;
+  GSRunLoopCtxt	*saved = loop->currentContext;
   NSThread	*thread = GSCurrentThread();
 
   if (nil == mode)
@@ -409,11 +434,11 @@ runStart(GSRLInternal *loop, NSString *mode, GSRunLoopCtxt **savedPtr)
 	}
     }
 
-  *savedPtr = loop->currentContext;
   context = contextForMode(loop, mode);
   if (NO == [context runnable])
     {
-      return NO;
+      [NSException raise: NSInvalidArgumentException
+	format: @"Attempt to run loop with unusable mode - '%@'", mode];
     }
 
   if (context != loop->currentContext)
@@ -437,7 +462,7 @@ runStart(GSRLInternal *loop, NSString *mode, GSRunLoopCtxt **savedPtr)
       consolidateTimers(loop);
       GS_MUTEX_UNLOCK(loop->timersLock);
     }
-  return YES;
+  return saved;
 }
 
 static inline void
@@ -704,6 +729,10 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 - (GSRLInternal*) internal
 {
   return myvars;
+}
+- (void) setDebug: (BOOL)aFlag
+{
+  myvars->isDebugging = (aFlag ? YES : NO);
 }
 
 - (id) _init
@@ -1028,6 +1057,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 	}
       sharedEvents.handled = 0;
 
+      timestamp(nil);	// Ensure the formatter is initalised
       [self currentRunLoop];
       theFuture = RETAIN([NSDate distantFuture]);
       RELEASE([NSObject leakAt: &theFuture]);
@@ -1348,6 +1378,11 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       timer = [myvars->timersPending popRetained];
       GS_MUTEX_UNLOCK(myvars->timersLock);
 
+      if (myvars->isDebugging)
+	{
+	  NSLog(@"Fireing timer for %@ (%f secondss ago)",
+	    timestamp(d), now - ti);
+	}
       [timer fire];
       GSPrivateNotifyASAP(context->mode);
       IF_NO_ARC([arp emptyPool];)
@@ -1409,29 +1444,33 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
               GSIArrayRemoveItemAtIndex(watchers, i);
             }
         }
-      if (GSIArrayCount(context->watchers) > 0)
+      if (GSIArrayCount(watchers) > 0)
         {
           when = theFuture;
         }
-    }
-
-  /* If we are running one of the common run loop modes we check for
-   * timers in the common modes group, and we use the earlier limit
-   * date of the group and the individual mode.
-   */
-  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
-    {
-      GSRunLoopCtxt	*common = myvars->contexts[1];
-      NSDate		*alt = [self _limitDateForContext: common];
-
-      if (alt)
+      else if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
 	{
-	  if (nil == when || [alt earlierDate: when] == alt)
+	  /* Also check for common mode watchers since the current mode
+	   * is one of the common modes.
+	   */
+	  watchers = myvars->contexts[1]->watchers;
+	  i = GSIArrayCount(watchers);
+	  while (i-- > 0)
 	    {
-	      when = alt;
+	      GSRunLoopWatcher	*w = GSIArrayItemAtIndex(watchers, i).obj;
+
+	      if (w->_invalidated == YES)
+		{
+		  GSIArrayRemoveItemAtIndex(watchers, i);
+		}
+	    }
+	  if (GSIArrayCount(watchers) > 0)
+	    {
+	      when = theFuture;
 	    }
 	}
     }
+
   return when;
 }
 
@@ -1445,26 +1484,27 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  */
 - (NSDate*) limitDateForMode: (NSString*)mode
 {
-  GSRunLoopCtxt		*saved;
+  GSRunLoopCtxt		*saved = runStart(myvars, mode);
   NSDate		*when = nil;
+  BOOL			debug = myvars->isDebugging || GSDebugSet(@"NSRunLoop");
 
-  if (runStart(myvars, mode, &saved))
+  NS_DURING
     {
-      NS_DURING
-	{
-          when = [self _limitDateForContext: myvars->currentContext];
-	}
-      NS_HANDLER
-	{
-	  runRestore(myvars, saved);
-	  [localException raise];
-	}
-      NS_ENDHANDLER
-
-      NSDebugMLLog(@"NSRunLoop", @"limit date %f in %@",
-	nil == when ? 0.0 : [when timeIntervalSinceReferenceDate], mode);
-      runRestore(myvars, saved);
+      when = [self _limitDateForContext: myvars->currentContext];
     }
+  NS_HANDLER
+    {
+      runRestore(myvars, saved);
+      [localException raise];
+    }
+  NS_ENDHANDLER
+
+  if (debug)
+    {
+      NSLog(@"-[%s limitDateForMode: %@] returns %@.",
+	class_getName(object_getClass(self)), mode, timestamp(when));
+    }
+  runRestore(myvars, saved);
   return when;
 }
 
@@ -1480,26 +1520,18 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 - (void) acceptInputForMode: (NSString*)mode
 		 beforeDate: (NSDate*)limit_date
 {
+  GSRunLoopCtxt		*saved = runStart(myvars, mode);
+  GSRunLoopCtxt		*context = myvars->currentContext;
   CREATE_AUTORELEASE_POOL(arp);
-  GSRunLoopCtxt		*saved;
-  GSRunLoopCtxt		*context;
   NSTimeInterval	start = 0;
   NSTimeInterval	ti = 0;
   int64_t		timeout_us;
-  BOOL          	debug;
+  BOOL          	debug = myvars->isDebugging || GSDebugSet(@"NSRunLoop");
 
-  if (NO == runStart(myvars, mode, &saved))
-    {
-      RELEASE(arp);
-      return;
-    }
-  context = myvars->currentContext;
-
-  debug = GSDebugSet(@"NSRunLoop");
   if (debug)
     {
-      NSLog(@"-[%s %s] entered in %@.\n",
-	class_getName(object_getClass(self)), sel_getName(_cmd), mode);
+      NSLog(@"-[%s acceptInputForMode: %@ beforeDate: %@]",
+	class_getName(object_getClass(self)), mode, timestamp(limit_date));
       start = [NSDate timeIntervalSinceReferenceDate];
     }
 
@@ -1513,8 +1545,10 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       when = [self _limitDateForContext: context];
       if (nil == when)
 	{
-	  NSDebugMLLog(@"NSRunLoop",
-	    @"no inputs or timers in mode %@", mode);
+	  if (debug)
+	    {
+	      NSLog(@"no inputs or timers in mode %@", mode);
+	    }
 	}
       else
 	{
@@ -1565,7 +1599,6 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       /* See if any timers should have fired while we were accepting input.
        */
       [self _limitDateForContext: context];
-      runRestore(myvars, saved);
     }
   NS_HANDLER
     {
@@ -1578,27 +1611,31 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
     {
       NSTimeInterval	end = [NSDate timeIntervalSinceReferenceDate];
 
-      NSLog(@"-[%s %s] completed duration %fs.\n",
+      NSLog(@"-[%s %s] completed duration %fs.",
 	class_getName(object_getClass(self)), sel_getName(_cmd),
 	end - start);
     }
-  
+  runRestore(myvars, saved);
   RELEASE(arp);
 }
 
 - (BOOL) runMode: (NSString*)mode beforeDate: (NSDate*)date
 {
+  GSRunLoopCtxt		*saved = runStart(myvars, mode);
+  GSRunLoopCtxt		*context = myvars->currentContext;
   CREATE_AUTORELEASE_POOL(arp);
-  GSRunLoopCtxt		*saved;
-  GSRunLoopCtxt		*context;
   NSDate		*d;
+  BOOL			debug = myvars->isDebugging || GSDebugSet(@"NSRunLoop");
+  NSTimeInterval	start = 0;
+  NSTimeInterval	ti = 0;
 
-  if (NO == runStart(myvars, mode, &saved))
+  if (debug)
     {
-      RELEASE(arp);
-      return NO;
+      ti = [date timeIntervalSinceNow];
+      NSLog(@"-[%s runMode: %@ beforeDate: %@] entered with delay %f",
+	class_getName(object_getClass(self)), mode, timestamp(date), ti);
+      start = [NSDate timeIntervalSinceReferenceDate];
     }
-  context = myvars->currentContext;
 
   /* Process any pending notifications.
    */
@@ -1616,6 +1653,14 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
        * system events such as libdispatch or inter-thread messaging,
        * and we are not supposed to be handling them at this point.
        */
+      if (debug)
+	{
+	  NSTimeInterval	end = [NSDate timeIntervalSinceReferenceDate];
+
+	  NSLog(@"-[%s %s] returns NO duration %fs.",
+	    class_getName(object_getClass(self)), sel_getName(_cmd),
+	    end - start);
+	}
       runRestore(myvars, saved);
       RELEASE(arp);
       return NO;
@@ -1637,6 +1682,13 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       RELEASE(d);
     }
 
+  if (debug)
+    {
+      NSTimeInterval	end = [NSDate timeIntervalSinceReferenceDate];
+
+      NSLog(@"-[%s %s] returns YES duration %fs.",
+	class_getName(object_getClass(self)), sel_getName(_cmd), end - start);
+    }
   runRestore(myvars, saved);
   RELEASE(arp);
   return YES;

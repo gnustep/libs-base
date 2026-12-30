@@ -367,7 +367,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   GSRLEvents	*events = loop->events;
   GSRunLoopCtxt	*ctxts[2];
   NSUInteger	contextCount;
-  BOOL		debug = GSDebugSet(@"NSRunLoop");
+  BOOL		debug = loop->isDebugging || GSDebugSet(@"NSRunLoop");
 
   ctxts[0] = self;
   if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
@@ -549,7 +549,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   GSRLEvents            *events = loop->events;
   BOOL                  immediate = NO;
   BOOL			fired = NO;
-  BOOL			debug = GSDebugSet(@"NSRunLoop");
+  BOOL			debug = loop->isDebugging || GSDebugSet(@"NSRunLoop");
 
 #if	defined(_WIN32)
   GSRunLoopCtxt         *common = nil;
@@ -1122,6 +1122,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     {
       loop->isWaiting = YES;
     }
+if (debug)
+{
+NSLog(@"poll timeout: %" PRId64, microseconds);
+NSLog(@"current mode: %@", mode);
+NSLog(@"tasks pending: %d", GSPrivateCheckTasks());
+NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
+}
+
   poll_return = poll(ss.pollfds, ss.count, milliseconds);
   loop->isWaiting = NO;
 #if 0
