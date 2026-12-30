@@ -578,16 +578,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     }
 
   /*
-   * Create temporary maps for the handles and window messages
-   * registered in this polling operation.
-   */
-  handleMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
-    [self watcherCallbacks], 0);
-
-  winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
-    [self watcherCallbacks], 0);
-
-  /*
    * Calculate the Windows wait timeout.
    */
   if (microseconds < 0)
@@ -648,6 +638,8 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   /*
    * Build the Windows handle and message maps.
    */
+  NSResetMapTable(handleMap);
+  NSResetMapTable(winMsgMap);
   i = modeCount + commonCount;
 
   while (i-- > 0)
@@ -834,22 +826,48 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   /*
    * Handle wait errors.
    */
-  if (waitReturn == WAIT_FAILED)
+  if (WAIT_FAILED == waitReturn
+    || (waitReturn >= WAIT_ABANDONED_0 
+      && waitReturn < WAIT_ABANDONED_0 + numHandles))
     {
-      NSLog(@"Windows wait failed in -pollUntil: %@", [NSError _last]);
+      int	i;
+      BOOL	found = NO;
 
-      NSFreeMapTable(handleMap);
-      NSFreeMapTable(winMsgMap);
-
-      return NO;
+      if (debug)
+	{
+	  NSLog(@"WaitForMultipleObjects() error in "
+	    @"-pollUntil:within: %@", [NSError _last]);
+	}
+      /*
+       * Check each handle in turn until either we find one which has an
+       * event signalled, or we find the one which caused the original
+       * wait to fail ... so the callback routine for that handle can
+       * deal with the problem.
+       */
+      for (i = 0; i < numHandles; i++)
+	{
+	  handleArray[0] = handleArray[i];
+	  waitReturn = WaitForMultipleObjects(1, handleArray, NO, 0);
+	  if (waitReturn != WAIT_TIMEOUT)
+	    {
+	      waitReturn = WAIT_OBJECT_0;
+	      found = YES;
+	      break;
+	    }
+	}
+      if (found == NO)
+	{
+	  NSLog(@"WaitForMultipleObjects() error in "
+	    @"-pollUntil:within: %@", [NSError _last]);
+	  abort ();        
+	}
     }
 
-  /*
-   * Process Windows messages.
-   */
-  if (numWinMsgs > 0
-      && waitReturn == WAIT_OBJECT_0 + numHandles)
+  if (numWinMsgs > 0 && waitReturn == WAIT_OBJECT_0 + numHandles)
     {
+      /*
+       * Process Windows messages.
+       */
       while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
         {
           handle = msg.hwnd;
@@ -876,13 +894,12 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
             }
         }
     }
-
-  /*
-   * Process a signalled handle.
-   */
   else if (waitReturn >= WAIT_OBJECT_0
-      && waitReturn < WAIT_OBJECT_0 + numHandles)
+    && waitReturn < WAIT_OBJECT_0 + numHandles)
     {
+      /*
+       * Process a signalled handle.
+       */
       i = waitReturn - WAIT_OBJECT_0;
       handle = handleArray[i];
 
