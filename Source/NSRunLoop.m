@@ -1738,12 +1738,14 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 
 #if	defined(_WIN32)
   if (type == ET_HANDLE) t = @"winhandle";
+  if (type == ET_WINMSG) t = @"winmessage";
 #else
   if (type == ET_RDESC) t = @"rdesc";
   else if (type == ET_WDESC) t = @"wdesc";
   else if (type == ET_EDESC) t = @"edesc";
 #endif
   else if (type == ET_RPORT) t = @"rport";
+  else if (type == ET_TRIGGER) t = @"rport";
   else t = @"unknown";
 
   return t;
