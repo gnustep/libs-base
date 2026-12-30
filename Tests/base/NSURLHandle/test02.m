@@ -5,7 +5,6 @@
 
 int main(int argc, char **argv)
 {
-  NSAutoreleasePool	*arp = [NSAutoreleasePool new];
   NSString		*helpers;
   NSData		*resp;
   NSData		*rxd;
@@ -49,6 +48,5 @@ int main(int argc, char **argv)
 
   END_SET("Cached handles and different URLs")
 
-  [arp release];
   return 0;
 }

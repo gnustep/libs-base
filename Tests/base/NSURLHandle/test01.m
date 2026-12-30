@@ -12,8 +12,6 @@
 
 int main(int argc, char **argv)
 {
-  NSAutoreleasePool   *arp = [NSAutoreleasePool new] ;
-  
   NSString *helpers;
   NSString *statusServer;
   NSURL *url;
@@ -79,8 +77,6 @@ int main(int argc, char **argv)
 
   END_SET("Keepalive")
   
-  [arp release]; arp = nil ;
-
 #if defined(_WIN32)
   testHopeful = NO;
 #endif

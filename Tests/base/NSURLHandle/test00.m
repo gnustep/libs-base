@@ -153,6 +153,7 @@ int main(int argc, char **argv)
 {
   int status;
   
+  ENTER_POOL
   /* The following test cases depend on the GSInetServerStream
    * class which is completely broken on Windows.
    *
@@ -165,13 +166,12 @@ int main(int argc, char **argv)
   testHopeful = YES;
 #endif
 
-  NSAutoreleasePool   *arp = [NSAutoreleasePool new];
   status = [[[[TestObject alloc] init] autorelease] runTest];
-  [arp release]; arp = nil;
 
 #if defined(_WIN32)
   testHopeful = NO;
 #endif
+  LEAVE_POOL
 
   return status;
 }
