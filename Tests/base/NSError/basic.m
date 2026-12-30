@@ -90,5 +90,46 @@ int main(void)
       "an archived and unarchived error is preserved");
   END_SET("NSError copying and coding")
 
+  START_SET("NSError equality")
+    NSDictionary	*info;
+    NSError		*a, *b;
+
+    a = [NSError errorWithDomain: @"D" code: 1 userInfo: nil];
+    b = [NSError errorWithDomain: [NSMutableString stringWithString: @"D"]
+			    code: 1
+			userInfo: nil];
+    PASS_EQUAL(a, b, "errors without userInfo are equal");
+    PASS([a hash] == [b hash], "equal errors have the same hash");
+    b = [NSError errorWithDomain: @"D"
+			    code: 1
+			userInfo: [NSDictionary dictionary]];
+    PASS([a isEqual: b] && [b isEqual: a],
+      "no userInfo is the same as an empty userInfo");
+
+    info = [NSDictionary dictionaryWithObject: @"x"
+				       forKey: NSLocalizedDescriptionKey];
+    a = [NSError errorWithDomain: @"D" code: 1 userInfo: info];
+    b = [NSError errorWithDomain: @"D"
+			    code: 1
+			userInfo: [[info mutableCopy] autorelease]];
+    PASS_EQUAL(a, b, "errors with equal userInfo are equal");
+    PASS([a hash] == [b hash], "equal errors with userInfo have the same hash");
+
+    PASS(NO == [a isEqual: [NSError errorWithDomain: @"D"
+					       code: 2
+					   userInfo: info]],
+      "errors with different codes differ");
+    PASS(NO == [a isEqual: [NSError errorWithDomain: @"E"
+					       code: 1
+					   userInfo: info]],
+      "errors with different domains differ");
+    PASS(NO == [a isEqual: [NSError errorWithDomain: @"D"
+					       code: 1
+					   userInfo: nil]],
+      "errors with different userInfo differ");
+    PASS(NO == [a isEqual: @"D"] && NO == [a isEqual: nil],
+      "an error is not equal to another kind of object");
+  END_SET("NSError equality")
+
   return 0;
 }
