@@ -293,15 +293,14 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
           enumerator = NSEnumerateMapTable(handleMap);
 
           while (NSNextMapEnumeratorPair(&enumerator,
-                                         &key, (void**)&watcher))
+	    &key, (void**)&watcher))
             {
               if (watcher->type == ET_RPORT
-                  && watcher->data == data)
+                && watcher->data == data)
                 {
                   NSMapRemove(handleMap, key);
                 }
             }
-
           NSEndMapTableEnumeration(&enumerator);
         }
         break;
@@ -640,13 +639,16 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
    */
   NSResetMapTable(handleMap);
   NSResetMapTable(winMsgMap);
+  GS_MUTEX_LOCK(events->lock);
   i = modeCount + commonCount;
 
   while (i-- > 0)
     {
-      GSIArray table;
-      unsigned pos;
-      GSRunLoopWatcher *info;
+      GSIArray		table;
+      unsigned		pos;
+      GSRunLoopWatcher	*info;
+      GSIMapTable	map;
+      GSIMapKey		key;
 
       if (i >= modeCount)
         {
@@ -667,10 +669,22 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
           continue;
         }
 
+      map = &events->signalled[info->type];
+      key.ptr = info->data;
+      if (GSIMapNodeForKey(map, key) != NULL)
+        {
+          immediate = YES;
+        }
+
       switch (info->type)
         {
           case ET_TRIGGER:
             immediate = YES;
+            if (GSIMapNodeForKey(map, key) == NULL)
+              {
+                GSPrivateEventSignal(events,
+                  ET_TRIGGER, info->data, info->data, debug);
+              }
             break;
 
           case ET_HANDLE:
@@ -728,13 +742,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
             break;
         }
     }
+  GS_MUTEX_UNLOCK(events->lock);
 
   /*
    * Tasks and notifications may require an immediate return.
    */
   if (GSPrivateCheckTasks()
-      || GSPrivateNotifyMore(mode)
-      || immediate)
+    || GSPrivateNotifyMore(mode)
+    || immediate)
     {
       waitTimeout = 0;
     }
@@ -792,7 +807,8 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
                 ET_WINMSG, watcher->data, &msg, debug);
               GS_MUTEX_UNLOCK(events->lock);
 
-              [self firedReady];
+              fired |= [self firedReady];
+	      waitTimeout = 0;
             }
           else
             {
