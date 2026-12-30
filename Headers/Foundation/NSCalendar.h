@@ -454,11 +454,46 @@ yearForWeekOfYear: (NSInteger *)yearValuePointer
                   second: (NSInteger)secondValue
               nanosecond: (NSInteger)nanosecondValue;
 
+/** Returns the first moment of the day containing date.  Where the day
+ * has no midnight, that is the first moment which exists; where it has
+ * two, the first of them.
+ */
+- (NSDate *) startOfDayForDate: (NSDate *)date;
+
 /** Returns all the components of date, as if the receiver were in the
  * time zone tz, with the calendar and time zone set.
  */
 - (NSDateComponents *) componentsInTimeZone: (NSTimeZone *)tz
                                    fromDate: (NSDate *)date;
+
+/** Compares two dates down to the given unit; smaller units are ignored.
+ */
+- (NSComparisonResult) compareDate: (NSDate *)date1
+                            toDate: (NSDate *)date2
+                 toUnitGranularity: (NSCalendarUnit)unit;
+
+/** Returns YES when -compareDate:toDate:toUnitGranularity: returns
+ * NSOrderedSame.
+ */
+- (BOOL) isDate: (NSDate *)date1
+    equalToDate: (NSDate *)date2
+toUnitGranularity: (NSCalendarUnit)unit;
+
+/** Returns YES when the two dates fall on the same day.
+ */
+- (BOOL) isDate: (NSDate *)date1 inSameDayAsDate: (NSDate *)date2;
+
+/** Returns YES when date falls on the current day.
+ */
+- (BOOL) isDateInToday: (NSDate *)date;
+
+/** Returns YES when date falls on the day before the current day.
+ */
+- (BOOL) isDateInYesterday: (NSDate *)date;
+
+/** Returns YES when date falls on the day after the current day.
+ */
+- (BOOL) isDateInTomorrow: (NSDate *)date;
 
 /** Returns the difference between the dates the two sets of components
  * describe, in the given units.

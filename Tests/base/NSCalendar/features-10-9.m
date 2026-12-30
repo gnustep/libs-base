@@ -6,8 +6,8 @@
  * same calendar (Gregorian, first weekday Sunday, one day in the first
  * week) and time zone.  Sao Paulo's clocks skipped midnight on 2017-10-15
  * and repeated 23:00 on 2018-02-17; Havana's repeated midnight on
- * 2023-11-05; New York skipped 02:00-03:00 on 2024-03-10 and repeated
- * 01:00-02:00 on 2024-11-03.
+ * 2023-11-05; Apia skipped 2011-12-30 altogether; New York skipped
+ * 02:00-03:00 on 2024-03-10 and repeated 01:00-02:00 on 2024-11-03.
  */
 #import <Foundation/Foundation.h>
 #import "Testing.h"
@@ -99,6 +99,170 @@ has(NSDateComponents *c, NSCalendarUnit units, const NSInteger *values)
   return YES;
 }
 
+typedef struct {
+  const char	*zone;
+  double	date;
+  double	start;
+} StartOfDay;
+
+static StartOfDay	starts[] = {
+  { "UTC", 1710510330.5 /* 2024-03-15 13:45:30.5Z */,
+    1710460800.0 /* 2024-03-15 00:00 */ },
+  { "America/Sao_Paulo", 1508068800.0 /* 2017-10-15 12:00Z */,
+    1508036400.0 /* 2017-10-15 01:00 -02, no midnight */ },
+  { "America/Sao_Paulo", 1508038200.0 /* 2017-10-15 03:30Z */,
+    1508036400.0 /* 2017-10-15 01:00 -02, no midnight */ },
+  { "America/Sao_Paulo", 1507982400.0 /* 2017-10-14 12:00Z */,
+    1507950000.0 /* 2017-10-14 00:00 -03 */ },
+  { "America/Sao_Paulo", 1518868800.0 /* 2018-02-17 12:00Z */,
+    1518832800.0 /* 2018-02-17 00:00 -02 */ },
+  { "America/Sao_Paulo", 1518921000.0 /* 2018-02-18 02:30Z */,
+    1518832800.0 /* 2018-02-17 00:00 -02: the repeated 23:00 */ },
+  { "America/Sao_Paulo", 1518955200.0 /* 2018-02-18 12:00Z */,
+    1518922800.0 /* 2018-02-18 00:00 -03 */ },
+  { "America/Havana", 1699185600.0 /* 2023-11-05 12:00Z */,
+    1699156800.0 /* 2023-11-05 00:00 -04, the first of two */ },
+  { "America/Havana", 1678622400.0 /* 2023-03-12 12:00Z */,
+    1678597200.0 /* 2023-03-12 00:00 -05 */ },
+  { "Pacific/Apia", 1325332800.0 /* 2011-12-31 12:00Z */,
+    1325325600.0 /* 2011-12-31 00:00 +14 */ },
+  { "Pacific/Apia", 1325239200.0 /* 2011-12-30 10:00Z */,
+    1325239200.0 /* 2011-12-31 00:00 +14, after 2011-12-29 */ },
+  { "America/New_York", 1710072000.0 /* 2024-03-10 12:00Z */,
+    1710046800.0 /* 2024-03-10 00:00 EST */ },
+  { "America/New_York", 1730635200.0 /* 2024-11-03 12:00Z */,
+    1730606400.0 /* 2024-11-03 00:00 EDT */ },
+  { "America/New_York", 1704085199.0 /* 2024-01-01 04:59:59Z */,
+    1703998800.0 /* 2023-12-31 00:00 EST */ },
+};
+
+typedef struct {
+  double		date1;
+  double		date2;
+  NSCalendarUnit	unit;
+  NSComparisonResult	order;
+} Granularity;
+
+static Granularity	granularities[] = {
+  { 1710513930.0, 1710513930.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitWeekOfMonth, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitDay, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitWeekday, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitHour, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitMinute, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitSecond, 0 },
+  { 1710513930.0, 1710513930.0, NSCalendarUnitNanosecond, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitWeekOfYear, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitWeekOfMonth, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitDay, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitWeekday, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitHour, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitMinute, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitSecond, 0 },
+  { 1710513930.0, 1710513930.3, NSCalendarUnitNanosecond, -1 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitWeekOfMonth, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitDay, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitWeekday, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitHour, 0 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitMinute, -1 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitSecond, -1 },
+  { 1710513930.0, 1710514799.0, NSCalendarUnitNanosecond, -1 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitWeekOfMonth, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitDay, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitWeekday, 0 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitHour, -1 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitMinute, -1 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitSecond, -1 },
+  { 1710513930.0, 1710558000.0, NSCalendarUnitNanosecond, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitWeekOfMonth, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitDay, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitWeekday, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitHour, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitMinute, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitSecond, -1 },
+  { 1710513930.0, 1710561600.0, NSCalendarUnitNanosecond, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitYear, 0 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitMonth, 0 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitWeekOfYear, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitWeekOfMonth, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitWeekdayOrdinal, 0 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitDay, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitWeekday, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitHour, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitMinute, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitSecond, -1 },
+  { 1710513930.0, 1710648000.0, NSCalendarUnitNanosecond, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitEra, 0 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitYear, 0 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitMonth, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitWeekOfMonth, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitWeekdayOrdinal, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitDay, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitWeekday, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitHour, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitMinute, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitSecond, -1 },
+  { 1711893600.0, 1711980000.0, NSCalendarUnitNanosecond, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitEra, 0 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitYear, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitYearForWeekOfYear, 0 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitMonth, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitWeekOfYear, 0 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitWeekOfMonth, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitWeekdayOrdinal, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitDay, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitWeekday, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitHour, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitMinute, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitSecond, -1 },
+  { 1735653600.0, 1735740000.0, NSCalendarUnitNanosecond, -1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitEra, 0 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitYear, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitYearForWeekOfYear, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitMonth, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitWeekOfYear, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitWeekOfMonth, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitWeekdayOrdinal, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitDay, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitWeekday, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitHour, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitMinute, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitSecond, 1 },
+  { 1710513930.0, 1678891530.0, NSCalendarUnitNanosecond, 1 },
+};
+
 int main()
 {
   START_SET("NSCalendar 10.9 features")
@@ -108,6 +272,55 @@ int main()
 
     if (!NSCALENDAR_SUPPORTED)
       SKIP("NSCalendar not supported\nThe ICU library was not available when GNUstep-base was built")
+
+    /* -startOfDayForDate: is the first moment of the day, where there is
+     * no midnight or two. */
+    for (i = 0; i < sizeof(starts) / sizeof(starts[0]); i++)
+      {
+	setup([NSString stringWithUTF8String: starts[i].zone], @"en_US");
+	PASS(is([cal startOfDayForDate: D(starts[i].date)], starts[i].start),
+	  "-startOfDayForDate: %.1f in %s", starts[i].date, starts[i].zone);
+      }
+
+    setup(@"America/New_York", @"en_US");
+    PASS(![cal isDate: D(1710046740.0) inSameDayAsDate: D(1710046800.0)],
+      "-isDate:inSameDayAsDate: 23:59 and the next midnight");
+    PASS([cal isDate: D(1710046800.0) inSameDayAsDate: D(1710129540.0)],
+      "-isDate:inSameDayAsDate: both ends of a 23 hour day");
+    PASS(![cal isDate: D(1710046800.0) inSameDayAsDate: D(1710129600.0)],
+      "-isDate:inSameDayAsDate: midnight and the next midnight");
+    {
+      NSDate	*now = [NSDate date];
+      NSDate	*sod = [cal startOfDayForDate: now];
+
+      PASS([cal isDateInToday: now], "-isDateInToday: now");
+      PASS([cal isDateInToday: sod], "-isDateInToday: start of today");
+      PASS(![cal isDateInToday: [sod dateByAddingTimeInterval: -1]],
+	"-isDateInToday: a second before today");
+      PASS([cal isDateInYesterday: [sod dateByAddingTimeInterval: -1]],
+	"-isDateInYesterday: a second before today");
+      PASS(![cal isDateInYesterday: sod],
+	"-isDateInYesterday: start of today");
+      PASS(![cal isDateInTomorrow: now], "-isDateInTomorrow: now");
+      PASS([cal isDateInTomorrow: [cal dateByAddingUnit: NSCalendarUnitDay
+	value: 1 toDate: now options: 0]],
+	"-isDateInTomorrow: a day from now");
+      PASS([cal isDateInYesterday: [cal dateByAddingUnit: NSCalendarUnitDay
+	value: -1 toDate: now options: 0]],
+	"-isDateInYesterday: a day ago");
+    }
+
+    for (i = 0; i < sizeof(granularities) / sizeof(granularities[0]); i++)
+      {
+	Granularity	*g = &granularities[i];
+
+	PASS([cal compareDate: D(g->date1) toDate: D(g->date2)
+	  toUnitGranularity: g->unit] == g->order
+	  && [cal isDate: D(g->date1) equalToDate: D(g->date2)
+	  toUnitGranularity: g->unit] == (g->order == NSOrderedSame),
+	  "-compareDate:toDate:toUnitGranularity: %.1f %.1f unit %lx",
+	  g->date1, g->date2, (unsigned long)g->unit);
+      }
 
     setup(@"Europe/Berlin", @"de_DE");
     {
