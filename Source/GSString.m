@@ -1036,7 +1036,7 @@ tsbytes(uintptr_t s, char *buf)
   char  buf[9];
  
   tsbytes((uintptr_t)self, buf);
-  return strtol(buf, 0, 10);
+  return GSPrivateIntFromCString(buf);
 }
 
 - (NSInteger) integerValue
@@ -1968,7 +1968,14 @@ intBuf_c(GSStr self, char *buf)
           i++;
         }
     }
-  while (i < c && j < 20 && isdigit(self->_contents.c[i]))
+  /* Skip leading zeros so that the digits kept are enough to tell that a
+   * number is out of range.
+   */
+  while (i < c && '0' == self->_contents.c[i])
+    {
+      i++;
+    }
+  while (i < c && j < 21 && isdigit(self->_contents.c[i]))
     {
       buf[j++] = self->_contents.c[i++];
     }
@@ -1996,7 +2003,11 @@ intBuf_u(GSStr self, char *buf)
           i++;
         }
     }
-  while (i < c && j < 20 && isdigit(self->_contents.u[i]))
+  while (i < c && '0' == self->_contents.u[i])
+    {
+      i++;
+    }
+  while (i < c && j < 21 && isdigit(self->_contents.u[i]))
     {
       buf[j++] = (char)self->_contents.u[i++];
     }
@@ -3783,7 +3794,7 @@ agree, create a new GSCInlineString otherwise.
   char  buf[24];
 
   intBuf_c((GSStr)self, buf);
-  return strtol(buf, 0, 10);
+  return GSPrivateIntFromCString(buf);
 }
 
 - (NSInteger) integerValue
@@ -4154,7 +4165,7 @@ agree, create a new GSCInlineString otherwise.
   char  buf[24];
 
   intBuf_u((GSStr)self, buf);
-  return strtol(buf, 0, 10);
+  return GSPrivateIntFromCString(buf);
 }
 
 - (NSInteger) integerValue
@@ -4967,7 +4978,7 @@ NSAssert(_flags.owned == 1 && _zone != 0, NSInternalInconsistencyException);
     intBuf_u((GSStr)self, buf);
   else
     intBuf_c((GSStr)self, buf);
-  return strtol(buf, 0, 10);
+  return GSPrivateIntFromCString(buf);
 }
 
 - (NSInteger) integerValue
@@ -5997,7 +6008,7 @@ literalIsEqual(NXConstantString *self, id anObject)
 
 - (int) intValue
 {
-  return strtol((const char*)nxcsptr, 0, 10);
+  return GSPrivateIntFromCString((const char*)nxcsptr);
 }
 
 - (NSInteger) integerValue
