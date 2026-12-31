@@ -325,11 +325,12 @@
   [self _queue];
 }
 
+
 - (NSStreamStatus) _check
 {
   // Must only be called when current status is NSStreamStatusReading.
 
-  if (GetOverlappedResult(handle, &ov, &size, TRUE) == 0)
+  if (GetOverlappedResult(handle, &ov, &size, FALSE) == 0)
     {
       if ((errno = GetLastError()) == ERROR_HANDLE_EOF
 	|| errno == ERROR_PIPE_NOT_CONNECTED
@@ -343,7 +344,7 @@
 	  [self _setStatus: NSStreamStatusOpen];
 	  hadEOF = YES;
 	}
-      else if (errno != ERROR_IO_PENDING)
+      else if (errno != ERROR_IO_PENDING && errno != ERROR_IO_INCOMPLETE)
 	{
 	  /*
 	   * Got an error ... record it.
@@ -482,41 +483,20 @@
   _sibling = s;
 }
 
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+- (void) _updateRunLoopEventScheduled
 {
-  NSMapEnumerator	enumerator;
-  NSRunLoop		*loop;
-  NSMutableArray	*modes;
-  RunLoopEventType	evType;
-
-  if (_currentStatus == NSStreamStatusReading)
+  [super _updateRunLoopEventScheduled];
+  if ([self _isScheduledInRunLoop] && _currentStatus != NSStreamStatusReading
+    && ((_currentStatus == NSStreamStatusOpen
+        && (offset < length || hadEOF)
+        && (_events & NSStreamEventHasBytesAvailable) == 0)
+      || (_currentStatus == NSStreamStatusAtEnd
+        && (_events & NSStreamEventEndEncountered) == 0)
+      || (_currentStatus == NSStreamStatusError
+        && (_events & NSStreamEventErrorOccurred) == 0)))
     {
-      evType = ET_HANDLE;
+      [NSRunLoop signalEvent: [self _loopID] type: ET_HANDLE with: [self _loopID]];
     }
-  else
-    {
-      /* When not waiting on overlapped ReadFile, trigger immediately if
-       * an event is still needed (e.g. buffered data remaining or EOF).
-       */
-      evType = ET_TRIGGER;
-    }
-
-  enumerator = NSEnumerateMapTable(_loops);
-  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
-    (void**)&modes))
-    {
-      NSUInteger	i = [modes count];
-
-      while (i-- > 0)
-	{
-	  [loop _setEventScheduled: [self _loopID]
-                              type: evType
-                           watcher: self
-                         scheduled: scheduled
-                           forMode: [modes objectAtIndex: i]];
-	}
-    }
-  NSEndMapTableEnumeration(&enumerator);
 }
 
 - (void) _dispatch
@@ -525,10 +505,13 @@
   NSStreamStatus oldStatus = [self streamStatus];
   NSStreamStatus myStatus = oldStatus;
 
-  if (myStatus == NSStreamStatusReading
-    || myStatus == NSStreamStatusOpening)
+  if (myStatus == NSStreamStatusReading)
     {
       myStatus = [self _check];
+      if (myStatus == NSStreamStatusReading)
+	{
+	  return;
+	}
     }
 
   if (myStatus == NSStreamStatusOpen && length == 0 && offset == 0 && hadEOF)
@@ -855,10 +838,10 @@
 - (NSStreamStatus) _check
 {
   // Must only be called when current status is NSStreamStatusWriting.
-  if (GetOverlappedResult(handle, &ov, &size, TRUE) == 0)
+  if (GetOverlappedResult(handle, &ov, &size, FALSE) == 0)
     {
       errno = GetLastError();
-      if (errno != ERROR_IO_PENDING)
+      if (errno != ERROR_IO_PENDING && errno != ERROR_IO_INCOMPLETE)
 	{
           offset = 0;
           want = 0;
@@ -885,51 +868,17 @@
   return [self streamStatus];
 }
 
-- (void) _setHandle: (HANDLE)h
+- (void) _updateRunLoopEventScheduled
 {
-  handle = h;
-}
-
-- (void) _setSibling: (GSPipeInputStream*)s
-{
-  _sibling = s;
-}
-
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
-{
-  NSMapEnumerator	enumerator;
-  NSRunLoop		*loop;
-  NSMutableArray	*modes;
-  RunLoopEventType	evType;
-
-  if (_currentStatus == NSStreamStatusWriting)
+  [super _updateRunLoopEventScheduled];
+  if ([self _isScheduledInRunLoop] && _currentStatus != NSStreamStatusWriting
+    && ((_currentStatus == NSStreamStatusOpen
+        && (_events & NSStreamEventHasSpaceAvailable) == 0)
+      || (_currentStatus == NSStreamStatusError
+        && (_events & NSStreamEventErrorOccurred) == 0)))
     {
-      evType = ET_HANDLE;
+      [NSRunLoop signalEvent: [self _loopID] type: ET_HANDLE with: [self _loopID]];
     }
-  else
-    {
-      /* When not waiting on overlapped WriteFile, trigger immediately
-       * so the delegate gets NSStreamEventHasSpaceAvailable.
-       */
-      evType = ET_TRIGGER;
-    }
-
-  enumerator = NSEnumerateMapTable(_loops);
-  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
-    (void**)&modes))
-    {
-      NSUInteger	i = [modes count];
-
-      while (i-- > 0)
-	{
-	  [loop _setEventScheduled: [self _loopID]
-                              type: evType
-                           watcher: self
-                         scheduled: scheduled
-                           forMode: [modes objectAtIndex: i]];
-	}
-    }
-  NSEndMapTableEnumeration(&enumerator);
 }
 
 - (void) _dispatch
@@ -938,10 +887,13 @@
   NSStreamStatus oldStatus = [self streamStatus];
   NSStreamStatus myStatus = oldStatus;
 
-  if (myStatus == NSStreamStatusWriting
-    || myStatus == NSStreamStatusOpening)
+  if (myStatus == NSStreamStatusWriting)
     {
       myStatus = [self _check];
+      if (myStatus == NSStreamStatusWriting)
+	{
+	  return;
+	}
     }
 
   if (myStatus == NSStreamStatusAtEnd)
@@ -962,6 +914,16 @@
     }
 
   [self _sendEvent: myEvent];
+}
+
+- (void) _setHandle: (HANDLE)h
+{
+  handle = h;
+}
+
+- (void) _setSibling: (GSPipeInputStream*)s
+{
+  _sibling = s;
 }
 
 @end
@@ -1401,10 +1363,20 @@ done:
   [super dealloc];
 }
 
+- (void) scheduleInRunLoop: (NSRunLoop *)aRunLoop forMode: (NSString *)mode
+{
+  [super scheduleInRunLoop: aRunLoop forMode: mode];
+  if (_currentStatus == NSStreamStatusOpening)
+    {
+      [self _scheduleInRunLoop: aRunLoop forMode: mode];
+    }
+}
+
 - (void) open
 {
   SECURITY_ATTRIBUTES saAttr;
   BOOL alreadyConnected = NO;
+  BOOL pending = NO;
 
   NSAssert(handle == INVALID_HANDLE_VALUE, NSInternalInconsistencyException);
 
@@ -1442,6 +1414,10 @@ done:
 	{
 	  alreadyConnected = YES;
 	}
+      else if (errno == ERROR_IO_PENDING)
+	{
+	  pending = YES;
+	}
       else if (errno != ERROR_IO_PENDING)
 	{
 	  [self _recordError];
@@ -1452,6 +1428,10 @@ done:
   if ([self _isOpened] == NO)
     {
       [super open];
+    }
+  if (pending == YES)
+    {
+      [self _setStatus: NSStreamStatusOpening];
     }
   if (alreadyConnected == YES)
     {
@@ -1508,53 +1488,31 @@ done:
     }
 }
 
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
-{
-  NSMapEnumerator	enumerator;
-  NSRunLoop		*loop;
-  NSMutableArray	*modes;
-  RunLoopEventType	evType;
-
-  if (_currentStatus == NSStreamStatusOpening)
-    {
-      evType = ET_HANDLE;
-    }
-  else
-    {
-      evType = ET_TRIGGER;
-    }
-
-  enumerator = NSEnumerateMapTable(_loops);
-  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
-    (void**)&modes))
-    {
-      NSUInteger	i = [modes count];
-
-      while (i-- > 0)
-	{
-	  [loop _setEventScheduled: [self _loopID]
-                              type: evType
-                           watcher: self
-                         scheduled: scheduled
-                           forMode: [modes objectAtIndex: i]];
-	}
-    }
-  NSEndMapTableEnumeration(&enumerator);
-}
-
 - (void) _dispatch
 {
   DWORD		size;
 
-  if (GetOverlappedResult(handle, &ov, &size, TRUE) == 0)
+  if (_currentStatus != NSStreamStatusOpening
+    || GetOverlappedResult(handle, &ov, &size, TRUE) != 0)
+    {
+      [self _setStatus: NSStreamStatusOpen];
+      [self _sendEvent: NSStreamEventHasBytesAvailable];
+    }
+  else
     {
       [self _recordError];
       [self _sendEvent: NSStreamEventErrorOccurred];
     }
-  else
+}
+
+- (void) _updateRunLoopEventScheduled
+{
+  [super _updateRunLoopEventScheduled];
+  if ([self _isScheduledInRunLoop] && _currentStatus != NSStreamStatusOpening
+    && _currentStatus == NSStreamStatusOpen
+    && (_events & NSStreamEventHasBytesAvailable) == 0)
     {
-      [self _setStatus: NSStreamStatusOpen];
-      [self _sendEvent: NSStreamEventHasBytesAvailable];
+      [NSRunLoop signalEvent: [self _loopID] type: ET_HANDLE with: [self _loopID]];
     }
 }
 

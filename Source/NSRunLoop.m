@@ -494,11 +494,6 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 - (GSRunLoopWatcher*) _getWatcher: (void*)data
 			     type: (RunLoopEventType)type
 			  forMode: (NSString*)mode;
-- (void) _setEventScheduled: (void*)data
-                       type: (RunLoopEventType)type
-                    watcher: (id)watcher
-                  scheduled: (BOOL)scheduled
-                    forMode: (NSString*)mode;
 - (id) _init;
 - (void) _removeWatcher: (void*)data
 		   type: (RunLoopEventType)type
@@ -670,67 +665,6 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 	}
     }
   return nil;
-}
-
-- (void) _setEventScheduled: (void*)data
-                       type: (RunLoopEventType)type
-                    watcher: (id)watcher
-                  scheduled: (BOOL)scheduled
-                    forMode: (NSString*)mode
-{
-  GSRunLoopCtxt *context;
-  GSRunLoopWatcher *info;
-  BOOL changed = NO;
-
-  if (mode == nil)
-    {
-      mode = [self currentMode];
-      if (mode == nil)
-        {
-          mode = NSDefaultRunLoopMode;
-        }
-    }
-
-  context = contextForMode(myvars, mode);
-  if (context != nil)
-    {
-      GSIArray watchers = context->watchers;
-      unsigned i = GSIArrayCount(watchers);
-
-      while (i-- > 0)
-        {
-          GSRunLoopWatcher *registered
-            = GSIArrayItemAtIndex(watchers, i).obj;
-
-          if (registered->data == data && registered->receiver == watcher
-            && (scheduled == NO || registered->type != type))
-            {
-              [self _removeWatcher: data type: registered->type
-                            forMode: mode];
-              changed = YES;
-            }
-        }
-    }
-
-  info = [self _getWatcher: data type: type forMode: mode];
-  if (scheduled == YES)
-    {
-      if (info == nil || info->receiver != watcher)
-        {
-          [self addEvent: data type: type watcher: watcher forMode: mode];
-          changed = YES;
-        }
-    }
-  else if (info != nil && info->receiver == watcher)
-    {
-      [self removeEvent: data type: type forMode: mode all: YES];
-      changed = YES;
-    }
-
-  if (changed)
-    {
-      [self wake];
-    }
 }
 
 /* Just for debugging ... get at internals
@@ -1738,7 +1672,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 
 #if	defined(_WIN32)
   if (type == ET_HANDLE) t = @"winhandle";
-  if (type == ET_WINMSG) t = @"winmessage";
+  else if (type == ET_WINMSG) t = @"winmessage";
 #else
   if (type == ET_RDESC) t = @"rdesc";
   else if (type == ET_WDESC) t = @"wdesc";

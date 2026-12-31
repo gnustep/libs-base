@@ -87,10 +87,7 @@ NSString * const NSStreamSOCKSProxyVersionKey
  */
 static RunLoopEventType typeForStream(NSStream *aStream)
 {
-  NSStreamStatus        status = [aStream streamStatus];
-
-  if (NSStreamStatusError == status
-    || [aStream _loopID] == (void*)aStream)
+  if ([aStream _loopID] == (void*)aStream)
     {
       return ET_TRIGGER;
     }
@@ -134,15 +131,6 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 	    forMode: mode
 		all: YES];
 }
-
-@end
-
-@interface NSRunLoop (Private)
-- (void) _setEventScheduled: (void*)data
-                       type: (RunLoopEventType)type
-                    watcher: (id)watcher
-                  scheduled: (BOOL)scheduled
-                    forMode: (NSString*)mode;
 @end
 
 @implementation GSStream
@@ -232,7 +220,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 	       forMode: (NSString*)mode
 {
   NSDebugMLLog(@"NSStream", @"%@ %p, %d, %p, %@", self, data, type, extra, mode);
-  [self _setRunLoopEventScheduled: NO];
+  [self _updateRunLoopEventScheduled];
   [self _dispatch];
 }
 
@@ -407,9 +395,9 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   return;
 }
 
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+- (BOOL) _isScheduledInRunLoop
 {
-  return;
+  return NO;
 }
 
 - (void) _updateRunLoopEventScheduled
@@ -539,31 +527,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   [self _updateRunLoopEventScheduled];
 }
 
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
-{
-  NSMapEnumerator	enumerator;
-  NSRunLoop		*loop;
-  NSMutableArray	*modes;
-
-  enumerator = NSEnumerateMapTable(_loops);
-  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
-    (void**)&modes))
-    {
-      NSUInteger	i = [modes count];
-
-      while (i-- > 0)
-	{
-	  [loop _setEventScheduled: [self _loopID]
-                              type: typeForStream(self)
-                           watcher: self
-                         scheduled: scheduled
-                           forMode: [modes objectAtIndex: i]];
-	}
-    }
-  NSEndMapTableEnumeration(&enumerator);
-}
-
-- (void) _updateRunLoopEventScheduled
+- (BOOL) _isScheduledInRunLoop
 {
   BOOL scheduled = YES;
 
@@ -584,7 +548,41 @@ static RunLoopEventType typeForStream(NSStream *aStream)
     {
       scheduled = NO;
     }
-  [self _setRunLoopEventScheduled: scheduled];
+  return scheduled;
+}
+
+- (void) _updateRunLoopEventScheduled
+{
+  NSMapEnumerator	enumerator;
+  NSRunLoop		*loop;
+  NSMutableArray	*modes;
+  BOOL			scheduled = [self _isScheduledInRunLoop];
+
+  enumerator = NSEnumerateMapTable(_loops);
+  while (NSNextMapEnumeratorPair(&enumerator, (void**)&loop,
+    (void**)&modes))
+    {
+      NSUInteger	i = [modes count];
+
+      while (i-- > 0)
+	{
+	  if (scheduled)
+	    {
+	      [loop addStream: self mode: [modes objectAtIndex: i]];
+	    }
+	  else
+	    {
+	      [loop removeStream: self mode: [modes objectAtIndex: i]];
+	    }
+	}
+    }
+  NSEndMapTableEnumeration(&enumerator);
+  if (scheduled && (_loopID == (void*)self || _currentStatus == NSStreamStatusError))
+    {
+      [NSRunLoop signalEvent: [self _loopID]
+                        type: typeForStream(self)
+                        with: [self _loopID]];
+    }
 }
 
 - (void) _schedule
@@ -733,19 +731,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
 {
   if (_currentStatus != newStatus)
     {
-      if (NSStreamStatusError == newStatus && NSCountMapTable(_loops) > 0)
-        {
-          /* After an error, we are in the run loops only to trigger
-           * errors, not for I/O, sop we must re-schedule in the right mode.
-           */
-          [self _unschedule];
-          _currentStatus = newStatus;
-          [self _schedule];
-        }
-      else
-        {
-          _currentStatus = newStatus;
-        }
+      _currentStatus = newStatus;
       [self _updateRunLoopEventScheduled];
     }
 }

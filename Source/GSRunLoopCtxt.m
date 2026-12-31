@@ -679,12 +679,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       switch (info->type)
         {
           case ET_TRIGGER:
-            immediate = YES;
-            if (GSIMapNodeForKey(map, key) == NULL)
-              {
-                GSPrivateEventSignal(events,
-                  ET_TRIGGER, info->data, info->data, debug);
-              }
             break;
 
           case ET_HANDLE:
@@ -1063,12 +1057,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 		    break;
 
 		  case ET_TRIGGER:
-		    immediate = YES;
-		    if (NO == signalled)
-		      {
-			GSPrivateEventSignal(events,
-			  info->type, info->data, NULL, debug);
-		      }
 		    break;
 
 		  case ET_RPORT: 

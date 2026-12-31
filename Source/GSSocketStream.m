@@ -516,6 +516,7 @@ GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
 - (void) hello;         /* Start up the session handshake.   */
 - (BOOL) readable;      /* is there buffered data to read?   */
 - (BOOL) _handleEvent: (NSStream*)stream event: (NSStreamEvent)event;
+- (BOOL) _shouldWatchStream: (NSStream*)stream;
 - (void) _updateRunLoopRegistration;
 - (void) _readStarted;
 - (void) _writeStarted;
@@ -579,6 +580,11 @@ GSPrivateSockaddrSetup(NSString *machine, uint16_t port,
 - (BOOL) _handleEvent: (NSStream*)stream event: (NSStreamEvent)event
 {
   return NO;
+}
+
+- (BOOL) _shouldWatchStream: (NSStream*)stream
+{
+  return YES;
 }
 
 - (void) _readStarted
@@ -1035,26 +1041,30 @@ static NSArray  *keys = nil;
   return ([session pending] > 0) ? YES : NO;
 }
 
-- (void) _updateRunLoopRegistration
+- (BOOL) _shouldWatchStream: (NSStream*)stream
 {
   if (handshakeWaiting || pendingRead || pendingWrite)
     {
-      BOOL watchInput = NO;
-      BOOL watchOutput = NO;
-
-      if (pendingReady == NO)
+      if (pendingReady == YES)
         {
-          watchInput = (pendingIO != GSTLSNeedWrite);
-          watchOutput = (pendingIO != GSTLSNeedRead);
+          return NO;
         }
-      [istream _setRunLoopEventScheduled: watchInput];
-      [ostream _setRunLoopEventScheduled: watchOutput];
+      if (stream == istream)
+        {
+          return (pendingIO != GSTLSNeedWrite);
+        }
+      if (stream == ostream)
+        {
+          return (pendingIO != GSTLSNeedRead);
+        }
     }
-  else
-    {
-      [istream _updateRunLoopEventScheduled];
-      [ostream _updateRunLoopEventScheduled];
-    }
+  return YES;
+}
+
+- (void) _updateRunLoopRegistration
+{
+  [istream _updateRunLoopEventScheduled];
+  [ostream _updateRunLoopEventScheduled];
 }
 
 - (void) _readStarted
@@ -2193,10 +2203,20 @@ setNonBlocking(SOCKET fd)
     }
 }
 
-#if	defined(_WIN32)
-- (void) _setRunLoopEventScheduled: (BOOL)scheduled
+- (BOOL) _isScheduledInRunLoop
 {
-  [super _setRunLoopEventScheduled: scheduled];
+  if (_handler != nil && [_handler _shouldWatchStream: self] == NO)
+    {
+      return NO;
+    }
+  return [super _isScheduledInRunLoop];
+}
+
+#if	defined(_WIN32)
+- (void) _updateRunLoopEventScheduled
+{
+  BOOL scheduled = [self _isScheduledInRunLoop];
+  [super _updateRunLoopEventScheduled];
   if (_sock != INVALID_SOCKET)
     {
       if (scheduled == YES && _loopID != WSA_INVALID_EVENT)

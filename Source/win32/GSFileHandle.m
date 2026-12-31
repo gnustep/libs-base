@@ -1830,6 +1830,11 @@ isConsole(int descriptor)
   [self watchWriteDescriptor];
   if (NO == writeWasInProgress)
     {
+      if (event == WSA_INVALID_EVENT)
+        {
+          void *h = (void*)_get_osfhandle(descriptor);
+          [NSRunLoop signalEvent: h type: ET_HANDLE with: h];
+        }
       [self receivedEventWrite];
     }
 }
@@ -1925,9 +1930,9 @@ isConsole(int descriptor)
     }
   if (event == WSA_INVALID_EVENT)
     {
-      e = (void*)(uintptr_t)descriptor;
-      t = ET_TRIGGER;
-      NSDebugMLLog(@"NSFileHandle", @"Ignore read trigger for %p in %@",
+      e = (void*)_get_osfhandle(descriptor);
+      t = ET_HANDLE;
+      NSDebugMLLog(@"NSFileHandle", @"Ignore read handle for %p in %@",
 	self, modes);
     }
   else
@@ -1982,9 +1987,9 @@ isConsole(int descriptor)
 
   if (event == WSA_INVALID_EVENT)
     {
-      e = (void*)(uintptr_t)descriptor;
-      t = ET_TRIGGER;
-      NSDebugMLLog(@"NSFileHandle", @"Ignore write trigger for %p in %@",
+      e = (void*)_get_osfhandle(descriptor);
+      t = ET_HANDLE;
+      NSDebugMLLog(@"NSFileHandle", @"Ignore write handle for %p in %@",
 	self, modes);
     }
   else
@@ -2032,9 +2037,9 @@ isConsole(int descriptor)
 
   if (event == WSA_INVALID_EVENT)
     {
-      e = (void*)(uintptr_t)descriptor;
-      t = ET_TRIGGER;
-      NSDebugMLLog(@"NSFileHandle", @"Watch read trigger for %p in %@",
+      e = (void*)_get_osfhandle(descriptor);
+      t = ET_HANDLE;
+      NSDebugMLLog(@"NSFileHandle", @"Watch read handle for %p in %@",
 	self, modes);
     }
   else
@@ -2065,6 +2070,10 @@ isConsole(int descriptor)
 	  watcher: self
 	  forMode: NSDefaultRunLoopMode];
     }
+  if (event == WSA_INVALID_EVENT)
+    {
+      [NSRunLoop signalEvent: e type: ET_HANDLE with: e];
+    }
 }
 
 - (void) watchWriteDescriptor
@@ -2087,9 +2096,9 @@ isConsole(int descriptor)
 
       if (event == WSA_INVALID_EVENT)
 	{
-	  e = (void*)(uintptr_t)descriptor;
-	  t = ET_TRIGGER;
-	  NSDebugMLLog(@"NSFileHandle", @"Watch write trigger for %p in %@",
+	  e = (void*)_get_osfhandle(descriptor);
+	  t = ET_HANDLE;
+	  NSDebugMLLog(@"NSFileHandle", @"Watch write handle for %p in %@",
 	    self, modes);
 	}
       else
@@ -2118,6 +2127,10 @@ isConsole(int descriptor)
 		 type: t
 	      watcher: self
 	      forMode: NSDefaultRunLoopMode];
+	}
+      if (event == WSA_INVALID_EVENT)
+	{
+	  [NSRunLoop signalEvent: e type: ET_HANDLE with: e];
 	}
     }
   else
@@ -2213,7 +2226,9 @@ isConsole(int descriptor)
             }
           else if (bytes == 0)
             {
-            return;	// No data available yet.
+              void *hdl = (void*)_get_osfhandle(descriptor);
+              [NSRunLoop signalEvent: hdl type: ET_HANDLE with: hdl];
+              return;	// No data available yet.
             }
         }
       else if (NO == isStandardInput && YES == isStandardStream) {
@@ -2254,6 +2269,8 @@ isConsole(int descriptor)
             }
           else if (bytes == 0)
             {
+              void *hdl = (void*)_get_osfhandle(descriptor);
+              [NSRunLoop signalEvent: hdl type: ET_HANDLE with: hdl];
               return;	// No data available yet.
             }
         }
@@ -2320,6 +2337,11 @@ isConsole(int descriptor)
 		{
 		  // Read a single chunk of data
 		  [self postReadNotification];
+		}
+	      else if (event == WSA_INVALID_EVENT)
+		{
+		  void *hdl = (void*)_get_osfhandle(descriptor);
+		  [NSRunLoop signalEvent: hdl type: ET_HANDLE with: hdl];
 		}
 	    }
 	}
@@ -2417,6 +2439,11 @@ isConsole(int descriptor)
       if (YES == failed || writePos >= length)
         { // Write operation completed.
           [self postWriteNotification];
+        }
+      else if (event == WSA_INVALID_EVENT)
+        {
+          void *hdl = (void*)_get_osfhandle(descriptor);
+          [NSRunLoop signalEvent: hdl type: ET_HANDLE with: hdl];
         }
     }
 }
