@@ -56,6 +56,7 @@ struct sockaddr_in;
   BOOL			isStandardInput;
   BOOL			isNullDevice;
   BOOL			isSocket;
+  BOOL			isPipe;
   BOOL			isNonBlocking;
   BOOL			wasNonBlocking;
   BOOL			acceptOK;
@@ -74,6 +75,8 @@ struct sockaddr_in;
 #endif
 #if	defined(_WIN32)
   WSAEVENT  		event;
+  OVERLAPPED		ov;
+  BOOL			overlappedPending;
 #endif
 #ifdef __ANDROID__
   AAsset		*asset;

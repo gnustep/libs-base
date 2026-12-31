@@ -26,7 +26,9 @@
 #define	EXPOSE_NSPipe_IVARS	1
 
 #import "Foundation/NSFileHandle.h"
+#import "Foundation/NSProcessInfo.h"
 #import "GSPrivate.h"
+#import "GSPThread.h"
 
 /**
  * <p>The NSPipe provides an encapsulation of the UNIX concept of pipe.<br />
@@ -78,13 +80,59 @@
 	}
 #else
       SECURITY_ATTRIBUTES saAttr;
-      HANDLE readh, writeh;
+      HANDLE readh = INVALID_HANDLE_VALUE;
+      HANDLE writeh = INVALID_HANDLE_VALUE;
+      HANDLE ev = NULL;
+      OVERLAPPED ov;
+      NSString *pipeName;
+      const unichar *wname;
+      static gs_mutex_t pipeLock = GS_MUTEX_INIT_STATIC;
+      static unsigned long pipeSeq = 0;
+      unsigned long seq;
 
       saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
       saAttr.bInheritHandle = FALSE;
       saAttr.lpSecurityDescriptor = NULL;
 
-      if (CreatePipe(&readh, &writeh, &saAttr, 0) != 0)
+      GS_MUTEX_LOCK(pipeLock);
+      seq = ++pipeSeq;
+      GS_MUTEX_UNLOCK(pipeLock);
+
+      pipeName = [NSString stringWithFormat: @"\\\\.\\pipe\\GSPipe-%lu-%lu",
+        (unsigned long)GetCurrentProcessId(), seq];
+      wname = (const unichar*)[pipeName fileSystemRepresentation];
+
+      readh = CreateNamedPipeW(wname,
+        PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED,
+        PIPE_TYPE_BYTE | PIPE_WAIT,
+        1,
+        65536,
+        65536,
+        100000,
+        &saAttr);
+
+      if (readh != INVALID_HANDLE_VALUE)
+        {
+          memset(&ov, 0, sizeof(ov));
+          ev = CreateEvent(NULL, TRUE, FALSE, NULL);
+          ov.hEvent = ev;
+          ConnectNamedPipe(readh, &ov);
+
+          writeh = CreateFileW(wname,
+            GENERIC_WRITE,
+            0,
+            &saAttr,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED,
+            NULL);
+          if (writeh != INVALID_HANDLE_VALUE)
+            {
+              WaitForSingleObject(ev, 100);
+            }
+          CloseHandle(ev);
+        }
+
+      if (readh != INVALID_HANDLE_VALUE && writeh != INVALID_HANDLE_VALUE)
         {
           _readHandle = [[NSFileHandle alloc] initWithNativeHandle: readh
 						    closeOnDealloc: YES];
@@ -93,6 +141,8 @@
         }
       else
 	{
+          if (readh != INVALID_HANDLE_VALUE) CloseHandle(readh);
+          if (writeh != INVALID_HANDLE_VALUE) CloseHandle(writeh);
 	  NSLog(@"Failed to create pipe ... %@", [NSError _last]);
 	  DESTROY(self);
 	}

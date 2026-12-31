@@ -137,15 +137,34 @@ static NSString*	NotificationKey = @"NSFileHandleNotificationKey";
   else
     {
       DWORD readBytes = -1;
+      HANDLE h = (HANDLE)_get_osfhandle(descriptor);
+      OVERLAPPED syncOv;
+      HANDLE syncEv = NULL;
 
-      if (ReadFile((HANDLE)_get_osfhandle(descriptor), buf, len,
-        &readBytes, NULL))
+      if (isPipe)
         {
+          memset(&syncOv, 0, sizeof(syncOv));
+          syncEv = CreateEvent(NULL, TRUE, FALSE, NULL);
+          syncOv.hEvent = syncEv;
+        }
+
+      if (ReadFile(h, buf, len, &readBytes, isPipe ? &syncOv : NULL))
+        {
+          if (syncEv != NULL) CloseHandle(syncEv);
           return readBytes;
         }
       else
         {
           DWORD err = GetLastError();
+
+          if (isPipe && err == ERROR_IO_PENDING)
+            {
+              BOOL ok = GetOverlappedResult(h, &syncOv, &readBytes, TRUE);
+              err = ok ? 0 : GetLastError();
+              CloseHandle(syncEv);
+              if (ok) return readBytes;
+            }
+          else if (syncEv != NULL) CloseHandle(syncEv);
 
           if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF)
             {
@@ -175,6 +194,37 @@ static NSString*	NotificationKey = @"NSFileHandleNotificationKey";
   if (isSocket)
     {
       result = send((SOCKET)_get_osfhandle(descriptor), buf, len, 0);
+    }
+  else if (isPipe)
+    {
+      DWORD writtenBytes = 0;
+      HANDLE h = (HANDLE)_get_osfhandle(descriptor);
+      OVERLAPPED syncOv;
+      HANDLE syncEv = CreateEvent(NULL, TRUE, FALSE, NULL);
+
+      memset(&syncOv, 0, sizeof(syncOv));
+      syncOv.hEvent = syncEv;
+      if (WriteFile(h, buf, len, &writtenBytes, &syncOv))
+        {
+          CloseHandle(syncEv);
+          return writtenBytes;
+        }
+      else
+        {
+          DWORD err = GetLastError();
+          if (err == ERROR_IO_PENDING)
+            {
+              if (GetOverlappedResult(h, &syncOv, &writtenBytes, TRUE))
+                {
+                  CloseHandle(syncEv);
+                  return writtenBytes;
+                }
+              err = GetLastError();
+            }
+          CloseHandle(syncEv);
+          errno = (err == ERROR_BROKEN_PIPE) ? EPIPE : EIO;
+          return -1;
+        }
     }
   else
     {
@@ -250,6 +300,14 @@ static NSString*	NotificationKey = @"NSFileHandleNotificationKey";
               closesocket((SOCKET)_get_osfhandle(descriptor));
 	      WSACloseEvent(event);
 	      event = WSA_INVALID_EVENT;
+            }
+          else if (isPipe)
+            {
+              HANDLE h = (HANDLE)_get_osfhandle(descriptor);
+              if (overlappedPending) CancelIo(h);
+              CloseHandle(event);
+              event = WSA_INVALID_EVENT;
+              close(descriptor);
             }
 	  else
 	    {
@@ -1149,6 +1207,10 @@ isConsole(int descriptor)
 		{
 		  isSocket = YES;
 		}
+	      else
+		{
+		  isPipe = YES;
+		}
 	    }
 	}
 
@@ -1172,6 +1234,15 @@ isConsole(int descriptor)
               return nil;
             }
           WSAEventSelect((SOCKET)h, event, FD_ALL_EVENTS);
+        }
+      else if (isPipe)
+        {
+          event = CreateEvent(NULL, TRUE, FALSE, NULL);
+          if (event == NULL)
+            {
+              event = WSA_INVALID_EVENT;
+            }
+          memset(&ov, 0, sizeof(ov));
         }
       else
 	{
@@ -1761,6 +1832,12 @@ isConsole(int descriptor)
       WSACloseEvent(event);
       event = WSA_INVALID_EVENT;
     }
+  else if (isPipe && event != WSA_INVALID_EVENT)
+    {
+      if (overlappedPending) CancelIo((HANDLE)_get_osfhandle(descriptor));
+      CloseHandle(event);
+      event = WSA_INVALID_EVENT;
+    }
   (void)close(descriptor);
   descriptor = -1;
   acceptOK = NO;
@@ -1830,11 +1907,6 @@ isConsole(int descriptor)
   [self watchWriteDescriptor];
   if (NO == writeWasInProgress)
     {
-      if (event == WSA_INVALID_EVENT)
-        {
-          void *h = (void*)_get_osfhandle(descriptor);
-          [NSRunLoop signalEvent: h type: ET_HANDLE with: h];
-        }
       [self receivedEventWrite];
     }
 }
@@ -1927,6 +1999,12 @@ isConsole(int descriptor)
     {
       modes = (NSArray*)[readInfo objectForKey:
 	NSFileHandleNotificationMonitorModes];
+    }
+  if (isPipe && overlappedPending)
+    {
+      CancelIo((HANDLE)_get_osfhandle(descriptor));
+      overlappedPending = NO;
+      ResetEvent(event);
     }
   if (event == WSA_INVALID_EVENT)
     {
@@ -2070,7 +2148,30 @@ isConsole(int descriptor)
 	  watcher: self
 	  forMode: NSDefaultRunLoopMode];
     }
-  if (event == WSA_INVALID_EVENT)
+  if (isPipe && event != WSA_INVALID_EVENT)
+    {
+      if (NO == overlappedPending)
+        {
+          HANDLE h = (HANDLE)_get_osfhandle(descriptor);
+          DWORD dummy = 0;
+          ResetEvent(event);
+          memset(&ov, 0, sizeof(ov));
+          ov.hEvent = event;
+          if (ReadFile(h, NULL, 0, &dummy, &ov))
+            {
+              SetEvent(event);
+            }
+          else if (GetLastError() == ERROR_IO_PENDING)
+            {
+              overlappedPending = YES;
+            }
+          else
+            {
+              SetEvent(event);
+            }
+        }
+    }
+  else if (event == WSA_INVALID_EVENT)
     {
       [NSRunLoop signalEvent: e type: ET_HANDLE with: e];
     }
@@ -2338,6 +2439,26 @@ isConsole(int descriptor)
 		  // Read a single chunk of data
 		  [self postReadNotification];
 		}
+	      else if (isPipe && event != WSA_INVALID_EVENT)
+		{
+		  HANDLE h = (HANDLE)_get_osfhandle(descriptor);
+		  DWORD dummy = 0;
+		  ResetEvent(event);
+		  memset(&ov, 0, sizeof(ov));
+		  ov.hEvent = event;
+		  if (ReadFile(h, NULL, 0, &dummy, &ov))
+		    {
+		      SetEvent(event);
+		    }
+		  else if (GetLastError() == ERROR_IO_PENDING)
+		    {
+		      overlappedPending = YES;
+		    }
+		  else
+		    {
+		      SetEvent(event);
+		    }
+		}
 	      else if (event == WSA_INVALID_EVENT)
 		{
 		  void *hdl = (void*)_get_osfhandle(descriptor);
@@ -2541,6 +2662,16 @@ isConsole(int descriptor)
     }
   else
     {
+      if (isPipe && event != WSA_INVALID_EVENT)
+        {
+          DWORD dummy = 0;
+          if (overlappedPending)
+            {
+              GetOverlappedResult((HANDLE)_get_osfhandle(descriptor), &ov, &dummy, FALSE);
+              overlappedPending = NO;
+            }
+          ResetEvent(event);
+        }
       if ([writeInfo count] > 0)
 	{
 	  [self receivedEventWrite];
