@@ -123,6 +123,21 @@ int main()
               "-removeLastObject does not raise exceptions on empty array")
     [ma release];
   }
+  {
+    NSUInteger		count = 2000000;	// Indices exceed the stack
+    NSMutableArray	*ma = [[NSMutableArray alloc] initWithCapacity: count];
+    NSUInteger		i;
+
+    for (i = 0; i < count; i++)
+      {
+        [ma addObject: @"x"];
+      }
+    PASS_RUNS([ma removeObjectsAtIndexes:
+      [NSIndexSet indexSetWithIndexesInRange: NSMakeRange(1, count - 1)]],
+      "-removeObjectsAtIndexes: copes with a very large index set")
+    PASS(1 == [ma count], "-removeObjectsAtIndexes: removed the objects")
+    [ma release];
+  }
   [arp release]; arp = nil;
   return 0;
 }
