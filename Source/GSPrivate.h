@@ -346,14 +346,6 @@ typedef enum {
 @class  NSThread;
 @class  NSTimer;
 
-@interface	NSRunLoop (Internal)
-#if	!defined(__APPLE__)
-+ (NSString*) nameOfEventType: (RunLoopEventType)type;
-#endif
-+ (void) _repositionTimer: (NSTimer*)timer;
-- (uint64_t) _mask: (NSArray*)modes;
-@end
-
 /* Return (and optionally create) NSRunLoop for the specified thread
  * (or the current thread if aThread is nil).
  */

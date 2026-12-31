@@ -43,7 +43,7 @@
 #import "Foundation/NSConnection.h"
 
 #import "GSPortPrivate.h"
-#import "GSPrivate.h"
+#import "GSRunLoop.h"
 #import "GSNetwork.h"
 
 #include <stdio.h>

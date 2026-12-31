@@ -181,6 +181,16 @@ typedef struct {
 
 @end
 
+@interface	NSRunLoop (Internal)
+#if	!defined(__APPLE__)
++ (NSString*) nameOfEventType: (RunLoopEventType)type;
+#endif
++ (void) _repositionTimer: (NSTimer*)timer;
+- (id) _init;
+- (GSRLInternal*) _internal;
+- (uint64_t) _mask: (NSArray*)modes;
+@end
+
 @interface NSRunLoop (ThreadPerformers)
 - (BOOL) _fireThreadPerformers;
 - (void) _invalidateThreadPerformers;

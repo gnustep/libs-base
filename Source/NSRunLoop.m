@@ -501,7 +501,6 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 - (GSRunLoopWatcher*) _getWatcher: (void*)data
 			     type: (RunLoopEventType)type
 			  forMode: (NSString*)mode;
-- (id) _init;
 - (void) _removeWatcher: (void*)data
 		   type: (RunLoopEventType)type
 		forMode: (NSString*)mode;
@@ -674,143 +673,9 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
   return nil;
 }
 
-/* Just for debugging ... get at internals
- */
-- (GSRLInternal*) internal
-{
-  return myvars;
-}
 - (void) setDebug: (BOOL)aFlag
 {
   myvars->isDebugging = (aFlag ? YES : NO);
-}
-
-- (id) _init
-{
-  if (nil != (self = [super init]))
-    {
-      NSZone	*z = NSDefaultMallocZone();
-
-      _internal = (GSRLInternal*)NSZoneCalloc(z, 1, sizeof(GSRLInternal));
-      myvars->events = &sharedEvents;
-      myvars->contextMap = NSCreateMapTable(
-	NSNonRetainedObjectMapKeyCallBacks, NSObjectMapValueCallBacks, 0);
-      // The first mode (index 0, bitmask 1) must be NSDefaultRunLoopMode
-      contextForMode(myvars, NSDefaultRunLoopMode);
-      myvars->commonModeMask |= UINT64_C(1);
-      // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
-      contextForMode(myvars, NSRunLoopCommonModes);
-
-      /* Initialise inter-thread wakeup and performer structures.
-       */
-    {
-#ifdef _WIN32
-      if ((myvars->event = CreateEvent(NULL, TRUE, FALSE, NULL))
-	== INVALID_HANDLE_VALUE)
-	{
-	  DESTROY(self);
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to create event to handle perform in thread"];
-	}
-#elif defined(HAVE_SYS_EVENTFD_H)
-      int	desc;
-
-      myvars->inputFd = -1;
-      myvars->outputFd = -1;
-      if ((desc = eventfd(0, 0)) >= 0)
-	{
-	  int	e;
-
-	  myvars->inputFd = desc;
-	  myvars->outputFd = desc;
-	  if ((e = fcntl(desc, F_GETFL, 0)) >= 0)
-	    {
-	      e |= O_NONBLOCK;
-	      if (fcntl(desc, F_SETFL, e) < 0)
-		{
-		  [NSException raise: NSInternalInconsistencyException
-		    format: @"Failed to set non block for perform in thread"];
-		}
-	    }
-	  else
-	    {
-	      [NSException raise: NSInternalInconsistencyException
-		format: @"Failed to get non block for perform in thread"];
-	    }
-	}
-      else
-	{
-	  DESTROY(self);
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to create eventfd to handle perform in thread"];
-	}
-#else
-      int	fd[2];
-
-      if (pipe(fd) == 0)
-	{
-	  int	e;
-
-	  myvars->inputFd = fd[0];
-	  myvars->outputFd = fd[1];
-	  if ((e = fcntl(myvars->inputFd, F_GETFL, 0)) >= 0)
-	    {
-	      e |= O_NONBLOCK;
-	      if (fcntl(myvars->inputFd, F_SETFL, e) < 0)
-		{
-		  [NSException raise: NSInternalInconsistencyException
-		    format: @"Failed to set non block for perform in thread"];
-		}
-	    }
-	  else
-	    {
-	      [NSException raise: NSInternalInconsistencyException
-		format: @"Failed to get non block for perform in thread"];
-	    }
-	  if ((e = fcntl(myvars->outputFd, F_GETFL, 0)) >= 0)
-	    {
-	      e |= O_NONBLOCK;
-	      if (fcntl(myvars->outputFd, F_SETFL, e) < 0)
-		{
-		  [NSException raise: NSInternalInconsistencyException
-		    format: @"Failed to set non block for perform in thread"];
-		}
-	    }
-	  else
-	    {
-	      [NSException raise: NSInternalInconsistencyException
-		format: @"Failed to get non block for perform in thread"];
-	    }
-	}
-      else
-	{
-	  DESTROY(self);
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to create pipe to handle perform in thread"];
-	}
-#endif
-    }
-      GS_MUTEX_INIT(myvars->threadLock);
-      myvars->threadPerformers = [NSMutableArray new];
-
-      /* Initialise the lock and array for holding performers.
-       */
-      GS_MUTEX_INIT(myvars->performersLock);
-      myvars->performers
-	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
-      GSIArrayInitWithZoneAndCapacity(myvars->performers, z, 8);
-
-      /* Initialise the lock and data structures for holding timers.
-       */
-      GS_MUTEX_INIT(myvars->timersLock);
-      myvars->timersPending = [[GSMinHeap allocWithZone: z]
-        initWithCapacity: 100 andComparator: NULL];
-      myvars->timersUnused
-	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
-      GSIArrayInitWithZoneAndCapacity(myvars->timersUnused, z, 8);
-
-    }
-  return self;
 }
 
 /**
@@ -1266,76 +1131,6 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
       theFuture = RETAIN([NSDate distantFuture]);
       RELEASE([NSObject leakAt: &theFuture]);
     }
-}
-
-NSRunLoop *
-GSRunLoopForThread(NSThread *aThread)
-{
-  NSRunLoop	*loop;
-
-  if (aThread == nil)
-    {
-      aThread = GSCurrentThread();
-    }
-  loop = aThread->_runLoop;
-
-  if (nil == loop)
-    {
-      static gs_mutex_t	loopLock = GS_MUTEX_INIT_STATIC;
-      NSThread		*t = GSCurrentThread();
-      NSRunLoop		*newLoop = [[NSRunLoop alloc] _init];
-
-      ((GSRLInternal*)newLoop->_internal)->currentThread = aThread;
-      GS_MUTEX_LOCK(loopLock);
-      if (aThread->_runLoop == nil)
-	{
-	  aThread->_runLoop = newLoop;
-	  newLoop = nil;
-	}
-      GS_MUTEX_UNLOCK(loopLock);
-      IF_NO_GC(if (newLoop) [newLoop release];)
-      loop = aThread->_runLoop;
-
-      /* If this is the main thread, set up a housekeeping timer.
-       */
-      if (nil != loop && [t isMainThread] == YES)
-        {
-          NSAutoreleasePool		*arp = [NSAutoreleasePool new];
-          NSNotificationCenter	        *ctr;
-          NSNotification		*not;
-          NSInvocation		        *inv;
-          NSTimer                       *timer;
-          SEL			        sel;
-
-	  ((GSRLInternal*)loop->_internal)->isMainThread = YES;
-#if	GS_USE_LIBDISPATCH_RUNLOOP
-	  ((GSRLInternal*)loop->_internal)->dispatchHandle
-	    = GSPrivateDispatchHandle();
-#endif
-          ctr = [NSNotificationCenter defaultCenter];
-          not = [NSNotification notificationWithName: @"GSHousekeeping"
-                                              object: nil
-                                            userInfo: nil];
-          sel = @selector(postNotification:);
-          inv = [NSInvocation invocationWithMethodSignature:
-            [ctr methodSignatureForSelector: sel]];
-          [inv setTarget: ctr];
-          [inv setSelector: sel];
-          [inv setArgument: &not atIndex: 2];
-          [inv retainArguments];
-
-          timer = [[NSTimer alloc] initWithFireDate: nil
-                                           interval: 30.0
-                                             target: inv
-                                           selector: NULL
-                                           userInfo: nil
-                                            repeats: YES];
-          [loop addTimer: timer forMode: NSDefaultRunLoopMode];
-	  RELEASE(timer);	// Retained in run loop until invalidated
-          [arp drain];
-        }
-    }
-  return loop;
 }
 
 + (NSRunLoop*) _runLoopForThread: (NSThread*) aThread
@@ -1983,6 +1778,139 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
     }
 }
 
+- (id) _init
+{
+  if (nil != (self = [super init]))
+    {
+      NSZone	*z = NSDefaultMallocZone();
+
+      _internal = (GSRLInternal*)NSZoneCalloc(z, 1, sizeof(GSRLInternal));
+      myvars->events = &sharedEvents;
+      myvars->contextMap = NSCreateMapTable(
+	NSNonRetainedObjectMapKeyCallBacks, NSObjectMapValueCallBacks, 0);
+      // The first mode (index 0, bitmask 1) must be NSDefaultRunLoopMode
+      contextForMode(myvars, NSDefaultRunLoopMode);
+      myvars->commonModeMask |= UINT64_C(1);
+      // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
+      contextForMode(myvars, NSRunLoopCommonModes);
+
+      /* Initialise inter-thread wakeup and performer structures.
+       */
+    {
+#ifdef _WIN32
+      if ((myvars->event = CreateEvent(NULL, TRUE, FALSE, NULL))
+	== INVALID_HANDLE_VALUE)
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create event to handle perform in thread"];
+	}
+#elif defined(HAVE_SYS_EVENTFD_H)
+      int	desc;
+
+      myvars->inputFd = -1;
+      myvars->outputFd = -1;
+      if ((desc = eventfd(0, 0)) >= 0)
+	{
+	  int	e;
+
+	  myvars->inputFd = desc;
+	  myvars->outputFd = desc;
+	  if ((e = fcntl(desc, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(desc, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	}
+      else
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create eventfd to handle perform in thread"];
+	}
+#else
+      int	fd[2];
+
+      if (pipe(fd) == 0)
+	{
+	  int	e;
+
+	  myvars->inputFd = fd[0];
+	  myvars->outputFd = fd[1];
+	  if ((e = fcntl(myvars->inputFd, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(myvars->inputFd, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	  if ((e = fcntl(myvars->outputFd, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(myvars->outputFd, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	}
+      else
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create pipe to handle perform in thread"];
+	}
+#endif
+    }
+      GS_MUTEX_INIT(myvars->threadLock);
+      myvars->threadPerformers = [NSMutableArray new];
+
+      /* Initialise the lock and array for holding performers.
+       */
+      GS_MUTEX_INIT(myvars->performersLock);
+      myvars->performers
+	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
+      GSIArrayInitWithZoneAndCapacity(myvars->performers, z, 8);
+
+      /* Initialise the lock and data structures for holding timers.
+       */
+      GS_MUTEX_INIT(myvars->timersLock);
+      myvars->timersPending = [[GSMinHeap allocWithZone: z]
+        initWithCapacity: 100 andComparator: NULL];
+      myvars->timersUnused
+	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
+      GSIArrayInitWithZoneAndCapacity(myvars->timersUnused, z, 8);
+
+    }
+  return self;
+}
+
+- (GSRLInternal*) _internal
+{
+  return myvars;
+}
+
 - (uint64_t) _mask: (NSArray*)modes
 {
   uint64_t	bits = 0;
@@ -2198,7 +2126,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
  */
 + (void) cancelPreviousPerformRequestsWithTarget: (id)target
 {
-  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] internal];
+  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] _internal];
   GSMinHeap	*heap;
 
   GS_MUTEX_LOCK(loop->timersLock);
@@ -2221,7 +2149,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 					selector: (SEL)aSelector
 					  object: (id)arg
 {
-  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] internal];
+  GSRLInternal	*loop = [[NSRunLoop currentRunLoop] _internal];
   GSMinHeap	*heap;
 
   GS_MUTEX_LOCK(loop->timersLock);

@@ -2104,3 +2104,73 @@ GSUnregisterCurrentThread(void)
 {
   unregisterActiveThread(GSCurrentThread());
 }
+
+NSRunLoop *
+GSRunLoopForThread(NSThread *aThread)
+{
+  NSRunLoop	*loop;
+
+  if (aThread == nil)
+    {
+      aThread = GSCurrentThread();
+    }
+  loop = aThread->_runLoop;
+
+  if (nil == loop)
+    {
+      static gs_mutex_t	loopLock = GS_MUTEX_INIT_STATIC;
+      NSThread		*t = GSCurrentThread();
+      NSRunLoop		*newLoop = [[NSRunLoop alloc] _init];
+      GSRLInternal	*li = [newLoop _internal];
+
+      li->currentThread = aThread;
+      GS_MUTEX_LOCK(loopLock);
+      if (aThread->_runLoop == nil)
+	{
+	  aThread->_runLoop = newLoop;
+	  newLoop = nil;
+	}
+      GS_MUTEX_UNLOCK(loopLock);
+      IF_NO_GC(if (newLoop) [newLoop release];)
+      loop = aThread->_runLoop;
+
+      /* If this is the main thread, set up a housekeeping timer.
+       */
+      if (nil != loop && [t isMainThread] == YES)
+        {
+          NSAutoreleasePool		*arp = [NSAutoreleasePool new];
+          NSNotificationCenter	        *ctr;
+          NSNotification		*not;
+          NSInvocation		        *inv;
+          NSTimer                       *timer;
+          SEL			        sel;
+
+	  li->isMainThread = YES;
+#if	GS_USE_LIBDISPATCH_RUNLOOP
+	  li->dispatchHandle = GSPrivateDispatchHandle();
+#endif
+          ctr = [NSNotificationCenter defaultCenter];
+          not = [NSNotification notificationWithName: @"GSHousekeeping"
+                                              object: nil
+                                            userInfo: nil];
+          sel = @selector(postNotification:);
+          inv = [NSInvocation invocationWithMethodSignature:
+            [ctr methodSignatureForSelector: sel]];
+          [inv setTarget: ctr];
+          [inv setSelector: sel];
+          [inv setArgument: &not atIndex: 2];
+          [inv retainArguments];
+
+          timer = [[NSTimer alloc] initWithFireDate: nil
+                                           interval: 30.0
+                                             target: inv
+                                           selector: NULL
+                                           userInfo: nil
+                                            repeats: YES];
+          [loop addTimer: timer forMode: NSDefaultRunLoopMode];
+	  RELEASE(timer);	// Retained in run loop until invalidated
+          [arp drain];
+        }
+    }
+  return loop;
+}

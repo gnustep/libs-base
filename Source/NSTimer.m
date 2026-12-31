@@ -34,7 +34,7 @@
 #import "Foundation/NSRunLoop.h"
 #import "Foundation/NSInvocation.h"
 
-#import "GSPrivate.h"
+#import "GSRunLoop.h"
 
 /**
  * <p>An <code>NSTimer</code> provides a way to send a message at some time in

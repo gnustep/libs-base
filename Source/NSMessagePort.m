@@ -42,7 +42,7 @@
 #import "Foundation/NSFileManager.h"
 #import "Foundation/NSProcessInfo.h"
 
-#import "GSPrivate.h"
+#import "GSRunLoop.h"
 #import "GSNetwork.h"
 #import "GSPortPrivate.h"
 
