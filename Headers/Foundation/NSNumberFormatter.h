@@ -47,7 +47,11 @@ enum
   NSNumberFormatterCurrencyStyle = 2,
   NSNumberFormatterPercentStyle = 3,
   NSNumberFormatterScientificStyle = 4,
-  NSNumberFormatterSpellOutStyle = 5
+  NSNumberFormatterSpellOutStyle = 5,
+  NSNumberFormatterOrdinalStyle = 6,
+  NSNumberFormatterCurrencyISOCodeStyle = 8,
+  NSNumberFormatterCurrencyPluralStyle = 9,
+  NSNumberFormatterCurrencyAccountingStyle = 10
 };
 typedef NSUInteger NSNumberFormatterStyle;
 

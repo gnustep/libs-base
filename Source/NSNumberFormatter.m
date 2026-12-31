@@ -33,6 +33,8 @@
 #define MAX_SYMBOLS 27
 #define MAX_TEXTATTRIBUTES 8
 #define MAX_ATTRIBUTES 20
+/* An attribute the formatter's style decides, rather than its owner. */
+#define UNSET_ATTRIBUTE INT32_MIN
 
 #define GS_NSNumberFormatter_IVARS \
   NSUInteger	_behavior; \
@@ -43,6 +45,16 @@
   id		_symbols[MAX_SYMBOLS]; \
   id		_textAttributes[MAX_TEXTATTRIBUTES]; \
   int		_attributes[MAX_ATTRIBUTES]; \
+  NSNumber	*_multiplier; \
+  NSNumber	*_roundingIncrement; \
+  NSString	*_positiveInfinitySymbol; \
+  NSString	*_negativeInfinitySymbol; \
+  NSDictionary	*_textAttributesForZero; \
+  NSDictionary	*_textAttributesForNil; \
+  NSDictionary	*_textAttributesForNotANumber; \
+  NSDictionary	*_textAttributesForPositiveInfinity; \
+  NSDictionary	*_textAttributesForNegativeInfinity; \
+  BOOL		_partialStringValidation; \
   NSMutableDictionary	*_settings
 
 #import "common.h"
@@ -53,8 +65,10 @@
 #import "Foundation/NSDictionary.h"
 #import "Foundation/NSError.h"
 #import "Foundation/NSException.h"
+#import "Foundation/FoundationErrors.h"
 #import "Foundation/NSLocale.h"
 #import "Foundation/NSMapTable.h"
+#import "Foundation/NSNull.h"
 #import "Foundation/NSValue.h"
 #import "Foundation/NSNumberFormatter.h"
 #import "Foundation/NSUserDefaults.h"
@@ -73,6 +87,8 @@
 #endif
 
 #define BUFFER_SIZE 1024
+
+#include <math.h>
 
 #if GS_USE_ICU == 1
 static inline UNumberFormatStyle
@@ -97,6 +113,20 @@ NSToICUFormatStyle (NSNumberFormatterStyle style)
       case NSNumberFormatterSpellOutStyle:
         result = UNUM_SPELLOUT;
         break;
+      case NSNumberFormatterOrdinalStyle:
+        result = UNUM_ORDINAL;
+        break;
+#if U_ICU_VERSION_MAJOR_NUM >= 53
+      case NSNumberFormatterCurrencyISOCodeStyle:
+        result = UNUM_CURRENCY_ISO;
+        break;
+      case NSNumberFormatterCurrencyPluralStyle:
+        result = UNUM_CURRENCY_PLURAL;
+        break;
+      case NSNumberFormatterCurrencyAccountingStyle:
+        result = UNUM_CURRENCY_ACCOUNTING;
+        break;
+#endif
       case NSNumberFormatterNoStyle:
       default:
         result = UNUM_IGNORE;
@@ -298,32 +328,20 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
   NSAssert(key >= 0
     && key < sizeof(_attributes) / sizeof(*_attributes),
     NSInvalidArgumentException);
-#if GS_USE_ICU == 1
-  if (_attributes[key] <= 0)
+  if (_attributes[key] != UNSET_ATTRIBUTE)
     {
-      _attributes[key] = unum_getAttribute (_formatter, key);
+      return _attributes[key];
     }
+#if GS_USE_ICU == 1
+  return unum_getAttribute (_formatter, key);
+#else
+  return 0;
 #endif
-  return _attributes[key];
 }
 
 - (BOOL) boolForKey: (int)key
 {
-  NSAssert(key >= 0
-    && key < sizeof(_attributes) / sizeof(*_attributes),
-    NSInvalidArgumentException);
-#if GS_USE_ICU == 1
-  if (0 == _attributes[key])
-    {
-      _attributes[key]
-	= (1 == unum_getAttribute (_formatter, key)) ? 2 : 1;
-    }
-#endif
-  if (2 == _attributes[key])
-    {
-      return YES;
-    }
-  return NO;
+  return [self attributeForKey: key] ? YES : NO;
 }
 
 - (NSString*) symbolForKey: (int)key
@@ -369,10 +387,8 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
   NSAssert(key >= 0
     && key < sizeof(_attributes) / sizeof(*_attributes),
     NSInvalidArgumentException);
-#if GS_USE_ICU == 1
-  if (value < 0)
-    value = -1;
   _attributes[key] = value;
+#if GS_USE_ICU == 1
   unum_setAttribute (_formatter, key, value);
 #endif
   return;
@@ -380,14 +396,7 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
 
 - (void) setBool: (BOOL)value forKey: (int)key
 {
-  NSAssert(key >= 0
-    && key < sizeof(_symbols) / sizeof(*_symbols),
-    NSInvalidArgumentException);
-#if GS_USE_ICU == 1
-  _attributes[key] = (value ? 2 : 1);
-  unum_setAttribute (_formatter, key, (int32_t)(value ? 1 : 0));
-#endif
-  return;
+  [self setAttribute: (value ? 1 : 0) forKey: key];
 }
 
 - (void) setSymbol: (NSString*)value forKey: (int)key
@@ -436,7 +445,40 @@ GS_PRIVATE_INTERNAL(NSNumberFormatter)
 - (void) _applyFormatAttributes: (NSString*)aFormat;
 - (void) _applyFormatAffixes: (NSString*)aFormat
 		     negative: (BOOL)isNegative;
+- (NSString*) _pattern;
+- (BOOL) _acceptParsed: (id*)anObject
+                string: (NSString*)string
+                 error: (NSError**)error;
 @end
+
+static NSError *
+formattingError(NSString *description)
+{
+  return [NSError errorWithDomain: NSCocoaErrorDomain
+    code: NSFormattingError
+    userInfo: [NSDictionary dictionaryWithObject: description
+					  forKey: NSLocalizedDescriptionKey]];
+}
+
+static NSError *
+invalidValue(NSString *string)
+{
+  return formattingError([NSString stringWithFormat:
+    @"The value %C%@%C is invalid.", (unichar)0x201C, string, (unichar)0x201D]);
+}
+
+static BOOL
+integralMultiplier(NSNumber *multiplier, int32_t *value)
+{
+  double	d = [multiplier doubleValue];
+
+  if (d == floor(d) && fabs(d) < 2147483647.0 && d != 0.0)
+    {
+      *value = (int32_t)d;
+      return YES;
+    }
+  return NO;
+}
 
 @implementation NSNumberFormatter
 
@@ -455,47 +497,57 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (NSAttributedString*) attributedStringForObjectValue: (id)anObject
 				 withDefaultAttributes: (NSDictionary*)attr
 {
-  NSString *stringForObjectValue;
-  NSDecimalNumber *zeroNumber = [NSDecimalNumber zero];
-  NSDecimalNumber *nanNumber = [NSDecimalNumber notANumber];
+  NSString	*string = [self stringForObjectValue: anObject];
+  NSDictionary	*specific = nil;
 
-  if (anObject == nil)
+  if (nil == anObject)
     {
-      return [self attributedStringForNil];
+      specific = internal->_textAttributesForNil;
     }
-  else if (![anObject isKindOfClass: [NSNumber class]])
+  else if (NO == [anObject isKindOfClass: [NSNumber class]])
     {
-      return [self attributedStringForNotANumber];
+      specific = internal->_textAttributesForNotANumber;
     }
-  else if ([anObject isEqual: nanNumber])
+  else
     {
-      return [self attributedStringForNotANumber];
-    }
-  else if ([anObject isEqual: zeroNumber])
-    {
-      return [self attributedStringForZero];
-    }
+      double	d = [anObject doubleValue];
 
-  if (([(NSNumber*)anObject compare: zeroNumber] == NSOrderedDescending)
-    && (_attributesForPositiveValues))
-    {
-      attr = _attributesForPositiveValues;
+      if ([anObject isEqual: [NSDecimalNumber notANumber]] || isnan(d))
+	{
+	  specific = internal->_textAttributesForNotANumber;
+	}
+      else if (isinf(d))
+	{
+	  specific = (d > 0) ? internal->_textAttributesForPositiveInfinity
+	    : internal->_textAttributesForNegativeInfinity;
+	}
+      else if (0.0 == d && nil != internal->_textAttributesForZero)
+	{
+	  specific = internal->_textAttributesForZero;
+	}
+      else if (d > 0)
+	{
+	  specific = _attributesForPositiveValues;
+	}
+      else if (d < 0)
+	{
+	  specific = _attributesForNegativeValues;
+	}
     }
-  else if (([(NSNumber*)anObject compare: zeroNumber] == NSOrderedAscending)
-    && (_attributesForNegativeValues))
+  if (nil == string)
     {
-      attr = _attributesForNegativeValues;
+      string = @"";
     }
+  if (nil != specific)
+    {
+      NSMutableDictionary	*m;
 
-  stringForObjectValue = [self stringForObjectValue: anObject];
-  
-  if (stringForObjectValue == nil)
-    {
-      stringForObjectValue = @"";
+      m = [NSMutableDictionary dictionaryWithDictionary: attr];
+      [m addEntriesFromDictionary: specific];
+      attr = m;
     }
-
-  return AUTORELEASE([[NSAttributedString alloc] initWithString:
-     stringForObjectValue attributes: attr]);
+  return AUTORELEASE([[NSAttributedString alloc] initWithString: string
+						     attributes: attr]);
 }
 
 - (NSAttributedString*) attributedStringForNil
@@ -543,6 +595,15 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	  {
 	    [GSIVar(o,_textAttributes)[idx] retain];
 	  }
+	[GSIVar(o,_multiplier) retain];
+	[GSIVar(o,_roundingIncrement) retain];
+	[GSIVar(o,_positiveInfinitySymbol) retain];
+	[GSIVar(o,_negativeInfinitySymbol) retain];
+	[GSIVar(o,_textAttributesForZero) retain];
+	[GSIVar(o,_textAttributesForNil) retain];
+	[GSIVar(o,_textAttributesForNotANumber) retain];
+	[GSIVar(o,_textAttributesForPositiveInfinity) retain];
+	[GSIVar(o,_textAttributesForNegativeInfinity) retain];
       )
 #if GS_USE_ICU == 1
       {
@@ -583,6 +644,15 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	{
 	  [internal->_textAttributes[idx] release];
         }
+      RELEASE(internal->_multiplier);
+      RELEASE(internal->_roundingIncrement);
+      RELEASE(internal->_positiveInfinitySymbol);
+      RELEASE(internal->_negativeInfinitySymbol);
+      RELEASE(internal->_textAttributesForZero);
+      RELEASE(internal->_textAttributesForNil);
+      RELEASE(internal->_textAttributesForNotANumber);
+      RELEASE(internal->_textAttributesForPositiveInfinity);
+      RELEASE(internal->_textAttributesForNegativeInfinity);
       GS_DESTROY_INTERNAL(NSNumberFormatter)
     }
   [super dealloc];
@@ -728,15 +798,32 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
     || MYBEHAVIOR == NSNumberFormatterBehaviorDefault)
     {
       BOOL result;
-      NSRange range = NSMakeRange (0, [string length]);
+      NSRange range;
       NSError *outError = nil;
-      
-      result = [self getObjectValue: anObject
+      id value = nil;
+
+      string = [string stringByTrimmingCharactersInSet:
+        [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      if ([string length] == 0)
+        {
+          if (anObject)
+            *anObject = nil;
+          return YES;
+        }
+      range = NSMakeRange (0, [string length]);
+      result = [self getObjectValue: &value
                           forString: string
                               range: &range
                               error: &outError];
+      if (result && range.length != [string length])
+        {
+          result = NO;
+          outError = invalidValue(string);
+        }
       if (!result && error)
         *error = [outError localizedDescription];
+      if (result && anObject)
+        *anObject = value;
       
       return result;
     }
@@ -827,11 +914,15 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
       internal->_locale = RETAIN([NSLocale currentLocale]);
       internal->_style = NSNumberFormatterNoStyle;
 
-      /* Set all attributes to -1 before resetting the formatter.  When
-       * resetting them only values < 0 will be skipped.
+      /* Set all attributes to UNSET_ATTRIBUTE before resetting the
+       * formatter.  When resetting them, unset values will be skipped.
        */
       for (idx = 0; idx < MAX_ATTRIBUTES; ++idx)
-	internal->_attributes[idx] = -1;
+	internal->_attributes[idx] = UNSET_ATTRIBUTE;
+      internal->_positiveInfinitySymbol
+	= [[NSString alloc] initWithFormat: @"+%C", (unichar)0x221E];
+      internal->_negativeInfinitySymbol
+	= [[NSString alloc] initWithFormat: @"-%C", (unichar)0x221E];
       
       [self _resetUNumberFormat];
 #if GS_USE_ICU == 1
@@ -841,9 +932,6 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 	  return nil;
 	}
 #endif
-      
-      [self setMaximumFractionDigits: 0];
-      DESTROY(internal->_settings);
     }  
   return self;
 }
@@ -1023,12 +1111,38 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (NSString*) negativeFormat
 {
-  return _negativeFormat;
+  NSString	*pattern;
+  NSRange	r;
+
+  if (nil != _negativeFormat || MYBEHAVIOR == NSNumberFormatterBehavior10_0)
+    {
+      return _negativeFormat;
+    }
+  pattern = [self _pattern];
+  r = [pattern rangeOfString: @";"];
+  if (r.length > 0)
+    {
+      return [pattern substringFromIndex: NSMaxRange(r)];
+    }
+  return [self positiveFormat];
 }
 
 - (NSString*) positiveFormat
 {
-  return _positiveFormat;
+  NSString	*pattern;
+  NSRange	r;
+
+  if (nil != _positiveFormat || MYBEHAVIOR == NSNumberFormatterBehavior10_0)
+    {
+      return _positiveFormat;
+    }
+  pattern = [self _pattern];
+  r = [pattern rangeOfString: @";"];
+  if (r.length > 0)
+    {
+      return [pattern substringToIndex: r.location];
+    }
+  return pattern;
 }
 
 - (NSDecimalNumberHandler*) roundingBehavior
@@ -1041,20 +1155,60 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   _allowsFloats = flag;
 }
 
+/* The attributes of a string such as the one for nil. */
+static NSDictionary *
+attributesOf(NSAttributedString *s)
+{
+  NSDictionary	*attributes = nil;
+
+  if ([s length] > 0)
+    {
+      attributes = [s attributesAtIndex: 0 effectiveRange: NULL];
+    }
+  return [attributes count] > 0 ? attributes : nil;
+}
+
+static NSAttributedString *
+attributedString(NSString *s, NSDictionary *attributes)
+{
+  if (nil == s)
+    {
+      return nil;
+    }
+  return AUTORELEASE([[NSAttributedString alloc] initWithString: s
+						     attributes: attributes]);
+}
+
 - (void) setAttributedStringForNil: (NSAttributedString*)newAttributedString
 {
   ASSIGN(_attributedStringForNil, newAttributedString);
+  ASSIGNCOPY(internal->_textAttributesForNil,
+    attributesOf(newAttributedString));
 }
 
 - (void) setAttributedStringForNotANumber:
   (NSAttributedString*)newAttributedString
 {
   ASSIGN(_attributedStringForNotANumber, newAttributedString);
+  ASSIGNCOPY(internal->_textAttributesForNotANumber,
+    attributesOf(newAttributedString));
+#if GS_USE_ICU == 1
+  if (nil != newAttributedString)
+    {
+      [internal setSymbol: [newAttributedString string]
+		   forKey: UNUM_NAN_SYMBOL];
+    }
+#endif
 }
 
 - (void) setAttributedStringForZero: (NSAttributedString*)newAttributedString
 {
   ASSIGN(_attributedStringForZero, newAttributedString);
+  if (nil != newAttributedString)
+    {
+      ASSIGNCOPY(internal->_textAttributesForZero,
+	attributesOf(newAttributedString));
+    }
 }
 
 - (void) setDecimalSeparator: (NSString*)newSeparator
@@ -1148,15 +1302,21 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (void) setNegativeFormat: (NSString*)aFormat
 {
   GSPrivateFormatterRecord(&internal->_settings, @"negativeFormat", aFormat);
-  // FIXME: Should extract separators and attributes
-  ASSIGN(_negativeFormat, aFormat);
+  ASSIGNCOPY(_negativeFormat, aFormat);
+  if (MYBEHAVIOR != NSNumberFormatterBehavior10_0)
+    {
+      [self _resetUNumberFormat];
+    }
 }
 
 - (void) setPositiveFormat: (NSString*)aFormat
 {
   GSPrivateFormatterRecord(&internal->_settings, @"positiveFormat", aFormat);
-  // FIXME: Should extract separators and attributes
-  ASSIGN(_positiveFormat, aFormat);
+  ASSIGNCOPY(_positiveFormat, aFormat);
+  if (MYBEHAVIOR != NSNumberFormatterBehavior10_0)
+    {
+      [self _resetUNumberFormat];
+    }
 }
 
 - (void) setRoundingBehavior: (NSDecimalNumberHandler*)newRoundingBehavior
@@ -1216,7 +1376,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   
   // Handle NaN
   nanNumber = [NSDecimalNumber notANumber];
-  if ([anObject isEqual: nanNumber])
+  if ([anObject isEqual: nanNumber] || isnan([anObject doubleValue]))
     {
       attrStr = [self attributedStringForNotANumber];
       if (attrStr != nil)
@@ -1236,6 +1396,13 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
           return [attrStr string];
         }
       // Fall through to normal formatting if no special zero string is set
+    }
+
+  // Handle infinities
+  if (isinf([anObject doubleValue]))
+    {
+      return ([anObject doubleValue] > 0)
+	? [self positiveInfinitySymbol] : [self negativeInfinitySymbol];
     }
   
   if (MYBEHAVIOR == NSNumberFormatterBehaviorDefault
@@ -1265,6 +1432,14 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
        * revisit this code when they have been.
        */
       UChar buffer[BUFFER_SIZE];
+      int32_t	m;
+
+      if (nil != internal->_multiplier
+        && NO == integralMultiplier(internal->_multiplier, &m))
+        {
+          anObject = [NSNumber numberWithDouble:
+            [anObject doubleValue] * [internal->_multiplier doubleValue]];
+        }
       
       /* FIXME: What to do with unsigned types?
        *
@@ -1654,59 +1829,17 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
 - (NSNumber *) numberFromString: (NSString *)string
 {
-  NSNumber	*result = nil;
-// This is a 10.4 and above method and should not work with earlier version.
-#if GS_USE_ICU == 1
-  NSUInteger 	length = [string length];
+  id	result = nil;
 
-  if (length > 0)
+  if (MYBEHAVIOR == NSNumberFormatterBehavior10_0
+    || NO == [self getObjectValue: &result
+			forString: string
+		 errorDescription: NULL])
     {
-      NSRange 		range;
-      UErrorCode 	err = U_ZERO_ERROR;
-      int64_t 		intNum;
-      double 		doubleNum;
-      GS_BEGINITEMBUF(ustring, length, unichar)
-  
-      [string getCharacters: ustring range: NSMakeRange(0, length)];
-  
-      // FIXME: Not sure if this is correct....
-      range = [string rangeOfString: @"."];
-      if (range.location == NSNotFound)
-	{
-	  intNum = unum_parseInt64(internal->_formatter,
-	    ustring, length, NULL, &err);
-	  if (!U_FAILURE(err))
-	    {
-	      if (intNum == 0 || intNum == 1)
-		{
-		  result = [NSNumber numberWithBool: (BOOL) intNum];
-		}
-	      else if (intNum < INT_MAX && intNum > INT_MIN)
-		{
-		  result = [NSNumber numberWithInt: (int32_t)intNum];
-		}
-	      else
-		{
-		  result = [NSNumber numberWithLongLong: intNum];
-		}
-	    }
-	}
-      else
-	{
-	  doubleNum = unum_parseDouble(internal->_formatter,
-	    ustring, length, NULL, &err);
-	  if (!U_FAILURE(err))
-	    {
-	      result = [NSNumber numberWithDouble: doubleNum];
-	    }
-	}
-      
-      GS_ENDITEMBUF()
+      return nil;
     }
-#endif
   return result;
 }
-
 
 
 - (void) setFormatterBehavior: (NSNumberFormatterBehavior)behavior
@@ -1797,17 +1930,11 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (void) setRoundingIncrement: (NSNumber *) number
 {
   GSPrivateFormatterRecord(&internal->_settings, @"roundingIncrement", number);
-  switch ([number objCType][0])
-    {
-      case 'd':
-      case 'f':
+  ASSIGNCOPY(internal->_roundingIncrement, number);
 #if GS_USE_ICU == 1
-    unum_setDoubleAttribute (internal->_formatter, UNUM_ROUNDING_INCREMENT,
-      [number doubleValue]);
+  unum_setDoubleAttribute (internal->_formatter, UNUM_ROUNDING_INCREMENT,
+    [number doubleValue]);
 #endif
-      default:
-        return;
-    }
 }
 
 - (NSNumber *) roundingIncrement
@@ -1848,12 +1975,13 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (void) setMultiplier: (NSNumber *) number
 {
   GSPrivateFormatterRecord(&internal->_settings, @"multiplier", number);
-  [internal setAttribute: [number intValue] forKey: UNUM_MULTIPLIER];
+  ASSIGNCOPY(internal->_multiplier, number);
+  [self _resetUNumberFormat];
 }
 
 - (NSNumber *) multiplier
 {
-  return [NSNumber numberWithInt: [internal attributeForKey: UNUM_MULTIPLIER]];
+  return internal->_multiplier;
 }
 
 
@@ -1915,55 +2043,62 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (void) setZeroSymbol: (NSString *) string
 {
   GSPrivateFormatterRecord(&internal->_settings, @"zeroSymbol", string);
-  [internal setSymbol: string forKey: UNUM_ZERO_DIGIT_SYMBOL];
+  [self setAttributedStringForZero:
+    attributedString(string, internal->_textAttributesForZero)];
 }
 
 - (NSString *) zeroSymbol
 {
-  return [internal symbolForKey: UNUM_ZERO_DIGIT_SYMBOL];
+  return [_attributedStringForZero string];
 }
 
 - (void) setNilSymbol: (NSString *) string
 {
-  return; // FIXME
+  NSDictionary	*attributes = internal->_textAttributesForNil;
+
+  [self setAttributedStringForNil: attributedString(string, attributes)];
+  ASSIGNCOPY(internal->_textAttributesForNil, attributes);
 }
 
 - (NSString *) nilSymbol
 {
-  return nil; // FIXME
+  return [_attributedStringForNil string];
 }
 
 - (void) setNotANumberSymbol: (NSString *) string
 {
+  NSDictionary	*attributes = internal->_textAttributesForNotANumber;
+
   GSPrivateFormatterRecord(&internal->_settings, @"notANumberSymbol", string);
-  [internal setSymbol: string forKey: UNUM_NAN_SYMBOL];
+
+  [self setAttributedStringForNotANumber:
+    attributedString(string, attributes)];
+  ASSIGNCOPY(internal->_textAttributesForNotANumber, attributes);
 }
 
 - (NSString *) notANumberSymbol
 {
-  return [internal symbolForKey: UNUM_NAN_SYMBOL];
+  return [_attributedStringForNotANumber string];
 }
 
 - (void) setNegativeInfinitySymbol: (NSString *) string
 {
-  // FIXME: ICU doesn't differenciate between positive and negative infinity.
-  [internal setSymbol: string forKey: UNUM_INFINITY_SYMBOL];
+  ASSIGNCOPY(internal->_negativeInfinitySymbol, string);
 }
 
 - (NSString *) negativeInfinitySymbol
 {
-  return [internal symbolForKey: UNUM_INFINITY_SYMBOL];
+  return internal->_negativeInfinitySymbol;
 }
 
 - (void) setPositiveInfinitySymbol: (NSString *) string
 {
-  // FIXME: ICU doesn't differenciate between positive and negative infinity.
-  [internal setSymbol: string forKey: UNUM_INFINITY_SYMBOL];
+  ASSIGNCOPY(internal->_positiveInfinitySymbol, string);
 }
 
 - (NSString *) positiveInfinitySymbol
 {
-  return [internal symbolForKey: UNUM_INFINITY_SYMBOL];
+  return internal->_positiveInfinitySymbol;
 }
 
 
@@ -1981,7 +2116,7 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 - (void) setCurrencyCode: (NSString *) string
 {
   GSPrivateFormatterRecord(&internal->_settings, @"currencyCode", string);
-  [internal setSymbol: string forKey: UNUM_CURRENCY_CODE];
+  [internal setTextAttribute: string forKey: UNUM_CURRENCY_CODE];
 }
 
 - (NSString *) currencyCode
@@ -2051,60 +2186,69 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 {
   GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForZero",
     newAttributes);
-  return;  // FIXME
+  ASSIGNCOPY(internal->_textAttributesForZero, newAttributes);
+  if (nil != _attributedStringForZero)
+    {
+      ASSIGN(_attributedStringForZero, attributedString(
+	[_attributedStringForZero string], newAttributes));
+    }
 }
 
 - (NSDictionary *) textAttributesForZero
 {
-  return nil; // FIXME
+  return internal->_textAttributesForZero;
 }
 
 - (void) setTextAttributesForNil: (NSDictionary *) newAttributes
 {
   GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNil",
     newAttributes);
-  return;
+  ASSIGNCOPY(internal->_textAttributesForNil, newAttributes);
+  ASSIGN(_attributedStringForNil, attributedString(
+    [_attributedStringForNil string], newAttributes));
 }
 
 - (NSDictionary *) textAttributesForNil
 {
-  return nil; // FIXME
+  return internal->_textAttributesForNil;
 }
 
 - (void) setTextAttributesForNotANumber: (NSDictionary *) newAttributes
 {
   GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNotANumber",
     newAttributes);
-  return; // FIXME
+  ASSIGNCOPY(internal->_textAttributesForNotANumber, newAttributes);
+  ASSIGN(_attributedStringForNotANumber, attributedString(
+    [_attributedStringForNotANumber string], newAttributes));
 }
 
 - (NSDictionary *) textAttributesForNotANumber
 {
-  return nil; // FIXME
+  return internal->_textAttributesForNotANumber;
 }
 
 - (void) setTextAttributesForPositiveInfinity: (NSDictionary *) newAttributes
 {
   GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForPositiveInfinity",
     newAttributes);
-  return; // FIXME
+  ASSIGNCOPY(internal->_textAttributesForPositiveInfinity, newAttributes);
 }
 
 - (NSDictionary *) textAttributesForPositiveInfinity
 {
-  return nil; // FIXME
+  return internal->_textAttributesForPositiveInfinity;
 }
 
 - (void) setTextAttributesForNegativeInfinity: (NSDictionary *) newAttributes
 {
   GSPrivateFormatterRecord(&internal->_settings, @"textAttributesForNegativeInfinity",
     newAttributes);
-  return; // FIXME
+  ASSIGNCOPY(internal->_textAttributesForNegativeInfinity, newAttributes);
 }
 
 - (NSDictionary *) textAttributesForNegativeInfinity
 {
-  return nil; // FIXME
+  return internal->_textAttributesForNegativeInfinity;
 }
 
 
@@ -2352,12 +2496,61 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
           result = NO;
         }
     }
+
+  if (result)
+    {
+      *rangep = NSMakeRange (rangep->location, parsePos - rangep->location);
+      result = [self _acceptParsed: anObject
+			    string: [aString substringWithRange: *rangep]
+			     error: error];
+    }
+  else
+    {
+      NSString	*s = [aString substringFromIndex: rangep->location];
+      id	special = nil;
+      NSString	*symbol = nil;
+
+      if ([s isEqual: [self zeroSymbol]])
+        {
+          special = genDec ? [NSDecimalNumber zero]
+            : [NSNumber numberWithInt: 0];
+          symbol = [self zeroSymbol];
+        }
+      else if ([s isEqual: [self positiveInfinitySymbol]])
+        {
+          special = [NSNumber numberWithDouble: INFINITY];
+          symbol = [self positiveInfinitySymbol];
+        }
+      else if ([s isEqual: [self negativeInfinitySymbol]])
+        {
+          special = [NSNumber numberWithDouble: -INFINITY];
+          symbol = [self negativeInfinitySymbol];
+        }
+      else if ([s length] > 0 && [s isEqual: [self nilSymbol]])
+        {
+          special = [NSNull null];
+          symbol = [self nilSymbol];
+        }
+      if (nil != special)
+        {
+          *anObject = (special == [NSNull null]) ? nil : special;
+          *rangep = NSMakeRange (rangep->location, [symbol length]);
+          if (error)
+            *error = nil;
+          result = YES;
+        }
+      else if (error)
+        {
+          *error = invalidValue([aString substringWithRange: *rangep]);
+        }
+    }
   
   return result;
 #else
   return NO;
 #endif
 }
+
 
 
 - (void) setUsesSignificantDigits: (BOOL)flag
@@ -2431,12 +2624,12 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 {
   GSPrivateFormatterRecord(&internal->_settings, @"partialStringValidationEnabled",
     [NSNumber numberWithBool: enabled]);
-  return;
+  internal->_partialStringValidation = (enabled ? YES : NO);
 }
 
 - (BOOL) isPartialStringValidationEnabled
 {
-  return NO;
+  return internal->_partialStringValidation;
 }
 
 
@@ -2482,7 +2675,45 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
   if (U_FAILURE(err))
     {
       internal->_formatter = NULL;
-     } 
+      return;
+    }
+  if (NSNumberFormatterNoStyle == internal->_style)
+    {
+      unum_setAttribute (internal->_formatter, UNUM_MAX_FRACTION_DIGITS, 0);
+      unum_setAttribute (internal->_formatter, UNUM_MAX_INTEGER_DIGITS, 42);
+      unum_setAttribute (internal->_formatter, UNUM_GROUPING_USED, 0);
+      unum_setAttribute (internal->_formatter, UNUM_GROUPING_SIZE, 0);
+    }
+  if (MYBEHAVIOR != NSNumberFormatterBehavior10_0
+    && (nil != _positiveFormat || nil != _negativeFormat))
+    {
+      NSString	*pattern = _positiveFormat;
+
+      if (nil == pattern)
+        {
+          pattern = [self _pattern];
+          if ([pattern rangeOfString: @";"].length > 0)
+            {
+              pattern = [pattern substringToIndex:
+                [pattern rangeOfString: @";"].location];
+            }
+        }
+      if (nil != _negativeFormat)
+        {
+          pattern = [NSString stringWithFormat: @"%@;%@",
+            pattern, _negativeFormat];
+        }
+      length = [pattern length];
+      if (length > BUFFER_SIZE)
+        {
+          length = BUFFER_SIZE;
+        }
+      [pattern getCharacters: buffer range: NSMakeRange (0, length)];
+      err = U_ZERO_ERROR;
+      unum_applyPattern (internal->_formatter, 0, buffer, length,
+        NULL, &err);
+      err = U_ZERO_ERROR;
+    }
   // Reset all properties
   for (idx = 0; idx < MAX_SYMBOLS; ++idx)
     {
@@ -2517,11 +2748,27 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 
   for (idx = 0; idx < MAX_ATTRIBUTES; ++idx)
     {
-      if (internal->_attributes[idx] >= 0)
+      if (internal->_attributes[idx] != UNSET_ATTRIBUTE)
 	{
           unum_setAttribute (internal->_formatter, idx,
 	    internal->_attributes[idx]);
 	}
+    }
+
+  if (nil != internal->_multiplier)
+    {
+      int32_t	m;
+
+      if (NO == integralMultiplier(internal->_multiplier, &m))
+        {
+          m = 1;
+        }
+      unum_setAttribute (internal->_formatter, UNUM_MULTIPLIER, m);
+    }
+  if (nil != internal->_roundingIncrement)
+    {
+      unum_setDoubleAttribute (internal->_formatter, UNUM_ROUNDING_INCREMENT,
+        [internal->_roundingIncrement doubleValue]);
     }
 #else
   return;
@@ -2730,4 +2977,86 @@ static NSUInteger _defaultBehavior = NSNumberFormatterBehavior10_4;
 #endif
 }
 
+- (BOOL) _acceptParsed: (id*)anObject
+                string: (NSString*)string
+                 error: (NSError**)error
+{
+  id		value = *anObject;
+  NSNumber	*multiplier = internal->_multiplier;
+  int32_t	m;
+
+  if (nil != multiplier && NO == integralMultiplier(multiplier, &m))
+    {
+      if ([value isKindOfClass: [NSDecimalNumber class]])
+        {
+          value = [value decimalNumberByDividingBy:
+            [NSDecimalNumber decimalNumberWithDecimal:
+              [multiplier decimalValue]]];
+        }
+      else
+        {
+          value = [NSNumber numberWithDouble:
+            [value doubleValue] / [multiplier doubleValue]];
+        }
+    }
+  if (NO == _allowsFloats)
+    {
+      double	d = [value doubleValue];
+
+      if (d != floor(d))
+        {
+          if (error)
+            *error = invalidValue(string);
+          *anObject = nil;
+          return NO;
+        }
+    }
+  if (nil != _minimum
+    && [(NSNumber*)value compare: _minimum] == NSOrderedAscending)
+    {
+      if (error)
+        *error = formattingError([NSString stringWithFormat:
+          @"The value %@ is too small.", value]);
+      *anObject = nil;
+      return NO;
+    }
+  if (nil != _maximum
+    && [(NSNumber*)value compare: _maximum] == NSOrderedDescending)
+    {
+      if (error)
+        *error = formattingError([NSString stringWithFormat:
+          @"The value %@ is too large.", value]);
+      *anObject = nil;
+      return NO;
+    }
+  *anObject = value;
+  return YES;
+}
+
+- (NSString*) _pattern
+{
+#if GS_USE_ICU == 1
+  UChar		buffer[BUFFER_SIZE];
+  UErrorCode	err = U_ZERO_ERROR;
+  int32_t	length;
+
+  if (NULL == internal->_formatter)
+    {
+      return nil;
+    }
+  length = unum_toPattern (internal->_formatter, 0, buffer, BUFFER_SIZE,
+    &err);
+  if (U_FAILURE(err))
+    {
+      return nil;
+    }
+  if (length > BUFFER_SIZE)
+    {
+      length = BUFFER_SIZE;
+    }
+  return [NSString stringWithCharacters: buffer length: length];
+#else
+  return nil;
+#endif
+}
 @end
