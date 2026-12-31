@@ -544,7 +544,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
 - (BOOL) pollUntil: (int64_t)microseconds
 {
-  GSRunLoopThreadInfo   *threadInfo = loop->threadInfo;
   GSRLEvents            *events = loop->events;
   BOOL                  immediate = NO;
   BOOL			fired = NO;
@@ -623,7 +622,10 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
    * The thread event is always included.
    * The dispatch handle is included when applicable.
    */
-  handleArray[special++] = threadInfo->event;
+  if (loop->event != INVALID_HANDLE_VALUE)
+    {
+      handleArray[special++] = loop->event;
+    }
 #if GS_USE_LIBDISPATCH_RUNLOOP
   if (dispatch != NULL)
     {
@@ -913,15 +915,17 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       i = waitReturn - WAIT_OBJECT_0;
       handle = handleArray[i];
 
-      if (handle == threadInfo->event)
+      if (handle == loop->event)
         {
+          NSRunLoop *rl = [NSRunLoop currentRunLoop];
+
           if (debug)
             {
               NSLog(@"Run loop thread awakened");
             }
 
-          [threadInfo reset];
-          [threadInfo fire];
+          [rl _resetThreadWakeup];
+          [rl _fireThreadPerformers];
         }
 #if GS_USE_LIBDISPATCH_RUNLOOP
       else if (dispatch != NULL && handle == dispatch)
@@ -974,7 +978,10 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
   /* Watch for signals from other threads or libdispatch.
    */
-  setPollfd(threadInfo->inputFd, POLLIN, &ss);
+  if (loop->inputFd >= 0)
+    {
+      setPollfd(loop->inputFd, POLLIN, &ss);
+    }
 #if GS_USE_LIBDISPATCH_RUNLOOP
   if (loop->isMainThread && loop->dispatchHandle != NULL
     && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
@@ -1224,11 +1231,13 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 	      if ((want & POLLIN)
 		&& (found & (POLLIN|POLLERR|POLLHUP|POLLNVAL)))
 		{
-		  if (fd == threadInfo->inputFd)
+		  if (fd == loop->inputFd)
 		    {
+		      NSRunLoop	*rl = [NSRunLoop currentRunLoop];
+
 		      NSDebugMLLog(@"NSRunLoop", @"thread was woken");
-		      [threadInfo reset];	// consume event
-		      [threadInfo fire];
+		      [rl _resetThreadWakeup];	// consume event
+		      [rl _fireThreadPerformers];
 		    }
 #if GS_USE_LIBDISPATCH_RUNLOOP
 		  else if (loop->isMainThread && loop->dispatchHandle != NULL
@@ -1300,3 +1309,125 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 
 @end
 
+@implementation GSThreadPerform
+
+static NSArray	*cma = nil;
+
++ (NSArray*) commonModes
+{
+  return cma;
+}
+
++ (void) initialize
+{
+  if (self == [GSThreadPerform class])
+    {
+      cma = [[NSArray alloc] initWithObjects: &NSRunLoopCommonModes count: 1];
+    }
+}
+
++ (GSThreadPerform*) newForReceiver: (id)r
+			   argument: (id)a
+			   selector: (SEL)s
+			     inLoop: (NSRunLoop*)p
+			      modes: (NSArray*)m
+			       lock: (NSConditionLock*)l
+{
+  GSThreadPerform	*h;
+
+  h = (GSThreadPerform*)NSAllocateObject(self, 0, NSDefaultMallocZone());
+  h->receiver = RETAIN(r);
+  h->argument = RETAIN(a);
+  h->selector = s;
+  h->modes = [p _mask: m];
+  h->lock = l;
+
+  return h;
+}
+
+- (void) dealloc
+{
+  DESTROY(exception);
+  DESTROY(receiver);
+  DESTROY(argument);
+  if (lock != nil)
+    {
+      [lock lock];
+      [lock unlockWithCondition: 1];
+      lock = nil;
+    }
+  NSDeallocateObject(self);
+  GSNOSUPERDEALLOC;
+}
+
+- (NSString*) description
+{
+  NSString	*s = [super description];
+
+  return [s stringByAppendingFormat: @" [%s %s]",
+    class_getName(object_getClass(receiver)), sel_getName(selector)];
+}
+
+- (void) fire
+{
+  if (receiver == nil)
+    {
+      return;	// Already fired!
+    }
+  NS_DURING
+    {
+      [receiver performSelector: selector withObject: argument];
+    }
+  NS_HANDLER
+    {
+      ASSIGN(exception, localException);
+      if (nil == lock)
+        {
+          NSLog(@"*** NSRunLoop ignoring exception '%@' (reason '%@') "
+            @"raised during perform in other thread... with receiver %p (%s) "
+            @"and selector '%s'",
+            [localException name], [localException reason], receiver,
+            class_getName(object_getClass(receiver)),
+            sel_getName(selector));
+        }
+    }
+  NS_ENDHANDLER
+  DESTROY(receiver);
+  DESTROY(argument);
+  if (lock != nil)
+    {
+      NSConditionLock	*l = lock;
+
+      [lock lock];
+      lock = nil;
+      [l unlockWithCondition: 1];
+    }
+}
+
+- (void) invalidate
+{
+  if (invalidated == NO)
+    {
+      invalidated = YES;
+      DESTROY(receiver);
+      if (lock != nil)
+        {
+          NSConditionLock	*l = lock;
+
+          [lock lock];
+          lock = nil;
+          [l unlockWithCondition: 1];
+        }
+    }
+}
+
+- (BOOL) isInvalidated
+{
+  return invalidated;
+}
+
+- (uint64_t) modes
+{
+  return modes;
+}
+@end

@@ -233,47 +233,6 @@ static NSNotificationCenter     *nc = nil;
 static BOOL                     disableTraceLocks = NO;
 
 /**
- * This class performs a dual function ...
- * <p>
- *   As a class, it is responsible for handling incoming events from
- *   the main runloop on a special inputFd.  This consumes any bytes
- *   written to wake the main runloop.<br />
- *   During initialisation, the default runloop is set up to watch
- *   for data arriving on inputFd.
- * </p>
- * <p>
- *   As instances, each  instance retains perform receiver and argument
- *   values as long as they are needed, and handles locking to support
- *   methods which want to block until an action has been performed.
- * </p>
- * <p>
- *   The initialize method of this class is called before any new threads
- *   run.
- * </p>
- */
-@interface GSPerformHolder : NSObject
-{
-  id			receiver;
-  id			argument;
-  SEL			selector;
-  NSConditionLock	*lock;		// Not retained.
-  NSArray		*modes;
-  BOOL                  invalidated;
-@public
-  NSException           *exception;
-}
-+ (GSPerformHolder*) newForReceiver: (id)r
-			   argument: (id)a
-			   selector: (SEL)s
-			      modes: (NSArray*)m
-			       lock: (NSConditionLock*)l;
-- (void) fire;
-- (void) invalidate;
-- (BOOL) isInvalidated;
-- (NSArray*) modes;
-@end
-
-/**
  * Sleep until the current date/time is the specified time interval
  * past the reference date/time.<br />
  * Implemented as a function taking an NSTimeInterval argument in order
@@ -745,7 +704,7 @@ gnustep_base_thread_callback(void)
 	  ENTER_POOL
 	  NS_DURING
 	    {
-	      [GSPerformHolder class];	// Force initialization
+	      [GSThreadPerform class];	// Force initialization
 
 	      /*
 	       * Post a notification if this is the first new thread
@@ -840,7 +799,7 @@ unregisterActiveThread(NSThread *thread)
       thread->_active = NO;
       thread->_finished = YES;
 
-      [(GSRunLoopThreadInfo*)thread->_runLoopInfo invalidate];
+      [thread->_runLoop _invalidateThreadPerformers];
       LEAVE_POOL
       RELEASE(thread);
       GS_THREAD_KEY_SET(thread_object_key, nil);
@@ -1191,7 +1150,7 @@ unregisterActiveThread(NSThread *thread)
       [NSException raise: NSInternalInconsistencyException
 		  format: @"Deallocating an active thread without [+exit]!"];
     }
-  DESTROY(_runLoopInfo);
+  DESTROY(_runLoop);
   DESTROY(_thread_dictionary);
   DESTROY(_target);
   DESTROY(_arg);
@@ -1203,11 +1162,11 @@ unregisterActiveThread(NSThread *thread)
       [NSAutoreleasePool _endThread: self];
     }
 
-  while ((_thread_dictionary != nil || _runLoopInfo != nil) && retries++ < 10)
+  while ((_thread_dictionary != nil || _runLoop != nil) && retries++ < 10)
     {
       /* Try again.
        */
-      DESTROY(_runLoopInfo);
+      DESTROY(_runLoop);
       DESTROY(_thread_dictionary);
       if (_autorelease_vars.pool_cache != 0)
 	{
@@ -1215,9 +1174,9 @@ unregisterActiveThread(NSThread *thread)
 	}
     }
 
-  if (_runLoopInfo != nil)
+  if (_runLoop != nil)
     {
-      NSLog(@"Oops - leak - run loop is %@", _runLoopInfo);
+      NSLog(@"Oops - leak - run loop is %@", _runLoop);
       if (_autorelease_vars.pool_cache != 0)
         {
           [NSAutoreleasePool _endThread: self];
@@ -1951,484 +1910,6 @@ lockInfoErr(NSString *str)
 
 
 
-@interface NSRunLoop (modes)
-- (BOOL) _currentModeIsCommon;
-@end
-
-@implementation GSRunLoopThreadInfo
-- (void) dealloc
-{
-  [self invalidate];
-  DESTROY(lock);
-  DESTROY(loop);
-  [super dealloc];
-}
-
-- (BOOL) fire
-{
-  NSMutableArray	*toDo = nil;
-  NSRunLoop		*cLoop = [NSRunLoop currentRunLoop];
-  NSString		*mode = [cLoop currentMode];
-  BOOL			common = [cLoop _currentModeIsCommon];
-
-  [lock lock];
-  GS_FOR_IN(GSPerformHolder*, h, performers)
-    {
-      NSArray	*modes = [h modes];
-      BOOL	found = NO;
-
-      if ([modes containsObject: mode]
-	|| (common && [modes containsObject: NSRunLoopCommonModes]))
-	{
-	  found = YES;
-	}
-      if (found)
-	{
-	  if (nil == toDo)
-	    {
-	      toDo = [[NSMutableArray alloc]
-		initWithCapacity: [performers count]];
-	    }
-	  [toDo addObject: h];
-	}
-      NSDebugMLLog(@"NSRunLoop", @"Checked performer %@ was%@ matched.",
-	h, (found ? @"" : @"not "));
-    }
-  GS_END_FOR(performers)
-  if (toDo)
-    {
-      GS_FOR_IN(GSPerformHolder*, h, toDo)
-	{
-	  [performers removeObjectIdenticalTo: h];
-	}
-      GS_END_FOR(toDo)
-    }
-  [lock unlock];
-  if (toDo)
-    {
-      GS_FOR_IN(GSPerformHolder*, h, toDo)
-	{
-	  [cLoop performSelector: @selector(fire)
-			  target: h
-			argument: nil
-			   order: 0
-			   modes: [h modes]];
-	}
-      GS_END_FOR(toDo)
-      RELEASE(toDo);
-      return YES;
-    }
-  return NO;
-}
-
-- (id) init
-{
-#ifdef _WIN32
-  if ((event = CreateEvent(NULL, TRUE, FALSE, NULL)) == INVALID_HANDLE_VALUE)
-    {
-      DESTROY(self);
-      [NSException raise: NSInternalInconsistencyException
-        format: @"Failed to create event to handle perform in thread"];
-    }
-#elif   defined(HAVE_SYS_EVENTFD_H)
-  int   desc;
-
-  inputFd = -1;
-  outputFd = -1;
-  if ((desc = eventfd(0, 0)) >= 0)
-    {
-      int       e;
-
-      inputFd = desc;
-      outputFd = desc;
-      if ((e = fcntl(desc, F_GETFL, 0)) >= 0)
-        {
-          e |= NBLK_OPT;
-          if (fcntl(desc, F_SETFL, e) < 0)
-            {
-              [NSException raise: NSInternalInconsistencyException
-                format: @"Failed to set non block flag for perform in thread"];
-            }
-        }
-      else
-	{
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to get non block flag for perform in thread"];
-	}
-    }
-  else
-    {
-      DESTROY(self);
-      [NSException raise: NSInternalInconsistencyException
-        format: @"Failed to create eventfd to handle perform in thread"];
-    }
-#else
-  int	fd[2];
-
-  if (pipe(fd) == 0)
-    {
-      int	e;
-
-      inputFd = fd[0];
-      outputFd = fd[1];
-      if ((e = fcntl(inputFd, F_GETFL, 0)) >= 0)
-	{
-	  e |= NBLK_OPT;
-	  if (fcntl(inputFd, F_SETFL, e) < 0)
-	    {
-	      [NSException raise: NSInternalInconsistencyException
-		format: @"Failed to set non block flag for perform in thread"];
-	    }
-	}
-      else
-	{
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to get non block flag for perform in thread"];
-	}
-      if ((e = fcntl(outputFd, F_GETFL, 0)) >= 0)
-	{
-	  e |= NBLK_OPT;
-	  if (fcntl(outputFd, F_SETFL, e) < 0)
-	    {
-	      [NSException raise: NSInternalInconsistencyException
-		format: @"Failed to set non block flag for perform in thread"];
-	    }
-	}
-      else
-	{
-	  [NSException raise: NSInternalInconsistencyException
-	    format: @"Failed to get non block flag for perform in thread"];
-	}
-    }
-  else
-    {
-      DESTROY(self);
-      [NSException raise: NSInternalInconsistencyException
-        format: @"Failed to create pipe to handle perform in thread"];
-    }
-#endif
-  lock = [NSLock new];
-  performers = [NSMutableArray new];
-  return self;
-}
-
-- (void) invalidate
-{
-  NSArray       *p;
-
-  [lock lock];
-  p = AUTORELEASE(performers);
-  performers = nil;
-#ifdef _WIN32
-  if (event != INVALID_HANDLE_VALUE)
-    {
-      CloseHandle(event);
-      event = INVALID_HANDLE_VALUE;
-    }
-#else
-  if (inputFd >= 0)
-    {
-      close(inputFd);
-    }
-  /* With eventfd both are the same descriptor, and closing it twice could
-   * close a descriptor another thread has opened in the meantime.
-   */
-  if (outputFd >= 0 && outputFd != inputFd)
-    {
-      close(outputFd);
-    }
-  inputFd = -1;
-  outputFd = -1;
-#endif
-  [lock unlock];
-  [p makeObjectsPerformSelector: @selector(invalidate)];
-}
-
-- (void) reset
-{
-  [lock lock];
-#if defined(_WIN32)
-  if (event != INVALID_HANDLE_VALUE)
-    {
-      if (ResetEvent(event) == 0)
-        {
-          NSLog(@"Reset event failed - %@", [NSError _last]);
-        }
-    }
-#elif   defined(HAVE_SYS_EVENTFD_H)
-  if (inputFd >= 0)
-    {
-      uint64_t  val;
-
-      /* This resets the eventfd to zero nothing to read until a write
-       * has been done.
-       */
-      read(inputFd, &val, 8);
-    }
-#else
-  if (inputFd >= 0)
-    {
-      char	buf[BUFSIZ];
-
-      /* We don't care how much we read.  If there have been multiple
-       * performers queued then there will be multiple bytes available,
-       * but we always handle all available performers, so we can also
-       * read all available bytes.
-       * The descriptor is non-blocking ... so it's safe to ask for more
-       * bytes than are available.
-       */
-      while (read(inputFd, buf, sizeof(buf)) > 0)
-	;
-    }
-#endif
-  [lock unlock];
-}
-
-/* NB. adding a nil performer just signals the thread to wake up.
- */
-- (void) wakeFor: (id)performer
-{
-  BOOL  signalled;
-
-  [lock lock];
-
-  /* If there are any performers present, the thread must already have
-   * been signalled to handle them, so we don't need to signal again.
-   */
-  signalled = [performers count] ? YES : NO;
-
-#if defined(_WIN32)
-  if (NO == signalled)
-    {
-      if (INVALID_HANDLE_VALUE != event)
-	{
-	  if (SetEvent(event) == 0)
-	    {
-	      NSLog(@"Set event failed - %@", [NSError _last]);
-	    }
-	  else
-	    {
-	      signalled = YES;
-	    }
-	}
-    }
-#else
-  if (NO == signalled)
-    {
-#if     defined(HAVE_SYS_EVENTFD_H)
-        {
-          uint64_t  val = 1;
-
-          signalled = (write(outputFd, &val, 8) > 0) ? YES : NO;
-        }
-#else
-	{
-	  NSTimeInterval        start = 0.0;
-
-	  /* The write could concievably fail if the pipe is full.
-	   * In that case we need to release the lock temporarily to
-	   * allow the other thread to consume data from the pipe.
-	   * It's possible that the thread and its runloop might stop
-	   * during that. so we need to check that outputFd is still valid.
-	   */
-	  while (outputFd >= 0
-	    && NO == (signalled = (write(outputFd, "0", 1) == 1) ? YES : NO))
-	    {
-	      NSTimeInterval    now = [NSDate timeIntervalSinceReferenceDate];
-
-	      if (0.0 == start)
-		{
-		  start = now;
-		}
-	      else if (now - start >= 1.0)
-		{
-		  NSLog(@"Unable to signal %@ within a second; blocked?", self);
-		  break;
-		}
-	      [lock unlock];
-	      [lock lock];
-	    }
-	}
-#endif
-    }
-#endif
-
-  if (signalled && performer)
-    {
-      [performers addObject: performer];
-      NSDebugMLLog(@"NSRunLoop", @"Added %@ thread", performer);
-    }
-  [lock unlock];
-  if (NO == signalled)
-    {
-      /* We failed to add the performer ... so we must invalidate it in
-       * case there is code waiting for it to complete.
-       */
-      [performer invalidate];
-    }
-}
-
-@end
-
-GSRunLoopThreadInfo *
-GSRunLoopInfoForThread(NSThread *aThread)
-{
-  GSRunLoopThreadInfo   *info;
-
-  if (aThread == nil)
-    {
-      aThread = GSCurrentThread();
-    }
-  if (nil == aThread->_runLoopInfo)
-    {
-      static gs_mutex_t	infoLock = GS_MUTEX_INIT_STATIC;
-
-      /* Avoid the possibility of deadlock on first use of the class by
-       * creating a new instance outside the locked region.
-       */
-      info = [GSRunLoopThreadInfo new];
-      GS_MUTEX_LOCK(infoLock);
-      if (aThread->_runLoopInfo == nil)
-        {
-          aThread->_runLoopInfo = info;
-	  info = nil;
-	}
-      GS_MUTEX_UNLOCK(infoLock);
-      IF_NO_GC(if (info) [info release];)	// allocated instance not used
-    }
-  info = aThread->_runLoopInfo;
-  return info;
-}
-
-@implementation GSPerformHolder
-
-static NSArray	*cma = nil;
-
-+ (NSArray*) commonModes
-{
-  return cma;
-}
-
-+ (void) initialize
-{
-  if (self == [GSPerformHolder class])
-    {
-      cma = [[NSArray alloc] initWithObjects: &NSRunLoopCommonModes count: 1];
-    }
-}
-
-
-+ (GSPerformHolder*) newForReceiver: (id)r
-			   argument: (id)a
-			   selector: (SEL)s
-			      modes: (NSArray*)m
-			       lock: (NSConditionLock*)l
-{
-  GSPerformHolder	*h;
-
-  h = (GSPerformHolder*)NSAllocateObject(self, 0, NSDefaultMallocZone());
-  h->receiver = RETAIN(r);
-  h->argument = RETAIN(a);
-  h->selector = s;
-  h->modes = RETAIN(m);
-  h->lock = l;
-
-  return h;
-}
-
-- (void) dealloc
-{
-  DESTROY(exception);
-  DESTROY(receiver);
-  DESTROY(argument);
-  DESTROY(modes);
-  if (lock != nil)
-    {
-      [lock lock];
-      [lock unlockWithCondition: 1];
-      lock = nil;
-    }
-  NSDeallocateObject(self);
-  GSNOSUPERDEALLOC;
-}
-
-- (NSString*) description
-{
-  NSString	*s = [super description];
-
-  return [s stringByAppendingFormat: @" [%s %s] modes %@",
-    class_getName(object_getClass(receiver)), sel_getName(selector), modes];
-}
-
-- (void) fire
-{
-  GSRunLoopThreadInfo   *threadInfo;
-
-  if (receiver == nil)
-    {
-      return;	// Already fired!
-    }
-  threadInfo = GSRunLoopInfoForThread(GSCurrentThread());
-  [threadInfo->loop cancelPerformSelectorsWithTarget: self];
-  NS_DURING
-    {
-      [receiver performSelector: selector withObject: argument];
-    }
-  NS_HANDLER
-    {
-      ASSIGN(exception, localException);
-      if (nil == lock)
-        {
-          NSLog(@"*** NSRunLoop ignoring exception '%@' (reason '%@') "
-            @"raised during perform in other thread... with receiver %p (%s) "
-            @"and selector '%s'",
-            [localException name], [localException reason], receiver,
-            class_getName(object_getClass(receiver)),
-            sel_getName(selector));
-        }
-    }
-  NS_ENDHANDLER
-  DESTROY(receiver);
-  DESTROY(argument);
-  DESTROY(modes);
-  if (lock != nil)
-    {
-      NSConditionLock	*l = lock;
-
-      [lock lock];
-      lock = nil;
-      [l unlockWithCondition: 1];
-    }
-}
-
-- (void) invalidate
-{
-  if (invalidated == NO)
-    {
-      invalidated = YES;
-      DESTROY(receiver);
-      if (lock != nil)
-        {
-          NSConditionLock	*l = lock;
-
-          [lock lock];
-          lock = nil;
-          [l unlockWithCondition: 1];
-        }
-    }
-}
-
-- (BOOL) isInvalidated
-{
-  return invalidated;
-}
-
-- (NSArray*) modes
-{
-  return modes;
-}
-@end
-
 @implementation	NSObject (NSThreadPerformAdditions)
 
 - (void) performSelectorOnMainThread: (SEL)aSelector
@@ -2458,7 +1939,7 @@ static NSArray	*cma = nil;
   [self performSelectorOnMainThread: aSelector
 			 withObject: anObject
 		      waitUntilDone: aFlag
-			      modes: [GSPerformHolder commonModes]];
+			      modes: [GSThreadPerform commonModes]];
 }
 
 - (void) performSelector: (SEL)aSelector
@@ -2467,7 +1948,7 @@ static NSArray	*cma = nil;
            waitUntilDone: (BOOL)aFlag
                    modes: (NSArray*)anArray
 {
-  GSRunLoopThreadInfo   *info;
+  NSRunLoop             *loop;
   NSThread	        *t;
 
   if ([anArray count] == 0)
@@ -2480,7 +1961,7 @@ static NSArray	*cma = nil;
     {
       aThread = t;
     }
-  info = GSRunLoopInfoForThread(aThread);
+  loop = GSRunLoopForThread(aThread);
   if (t == aThread && aFlag)
     {
       /* Current thread, Wait until done.
@@ -2489,7 +1970,7 @@ static NSArray	*cma = nil;
     }
   else
     {
-      GSPerformHolder   *h;
+      GSThreadPerform   *h;
       NSConditionLock	*l = nil;
 
       if ([aThread isFinished] == YES)
@@ -2505,12 +1986,13 @@ static NSArray	*cma = nil;
 	  l = [[NSConditionLock alloc] init];
 	}
 
-      h = [GSPerformHolder newForReceiver: self
+      h = [GSThreadPerform newForReceiver: self
 				 argument: anObject
 				 selector: aSelector
+				   inLoop: loop
 				    modes: anArray
 				     lock: l];
-      [info wakeFor: h];
+      [loop _wakeForThreadPerformer: h];
       if (l != nil)
 	{
           [l lockWhenCondition: 1];
@@ -2543,7 +2025,7 @@ static NSArray	*cma = nil;
                onThread: aThread
              withObject: anObject
           waitUntilDone: aFlag
-                  modes: [GSPerformHolder commonModes]];
+                  modes: [GSThreadPerform commonModes]];
 }
 
 - (void) performSelectorInBackground: (SEL)aSelector

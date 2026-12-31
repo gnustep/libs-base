@@ -37,6 +37,7 @@
 @class  NSArray;
 @class	NSDate;
 @class	NSMutableDictionary;
+@class	NSRunLoop;
 
 #if	defined(__cplusplus)
 extern "C" {
@@ -75,7 +76,7 @@ GS_EXPORT_CLASS
   NSMutableDictionary	*_thread_dictionary;
   struct autorelease_thread_vars _autorelease_vars;
   id			_gcontext;
-  void                  *_runLoopInfo;  // Per-thread runloop related info.
+  NSRunLoop             *_runLoop;  // Per-thread runloop related info.
 #endif
 #if     GS_NONFRAGILE
 #  if defined(GS_NSThread_IVARS)

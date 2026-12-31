@@ -145,23 +145,6 @@ skip_argspec(const char *ptr)
 #import "GSPrivate.h"
 
 
-static inline NSRunLoop *
-GSRunLoopForThread(NSThread *aThread)
-{
-  GSRunLoopThreadInfo   *info = GSRunLoopInfoForThread(aThread);
-
-  if (info == nil || info->loop == nil)
-    {
-      if (aThread == nil || aThread == GSCurrentThread())
-        {
-          return [NSRunLoop currentRunLoop];
-        }
-      return nil;
-    }
-  return info->loop;
-}
-
-
 @interface	NSPortCoder (Private)
 - (NSMutableArray*) _components;
 @end

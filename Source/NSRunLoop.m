@@ -58,6 +58,14 @@
 #include <math.h>
 #include <time.h>
 
+#if defined(HAVE_FCNTL_H)
+#  include <fcntl.h>
+#elif defined(HAVE_SYS_FCNTL_H)
+#  include <sys/fcntl.h>
+#endif
+#if defined(HAVE_SYS_EVENTFD_H)
+#  include <sys/eventfd.h>
+#endif
 #if GS_USE_LIBDISPATCH_RUNLOOP
 #  import "GSDispatch.h"
 
@@ -458,7 +466,6 @@ runStart(GSRLInternal *loop, NSString *mode)
       if (nil == loop->currentThread)
 	{
 	  loop->currentThread = thread;
-	  loop->threadInfo = GSRunLoopInfoForThread(thread);
 	  loop->isMainThread = [thread isMainThread];
 #if	GS_USE_LIBDISPATCH_RUNLOOP
 	  if (loop->isMainThread)
@@ -693,6 +700,98 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
       myvars->commonModeMask |= UINT64_C(1);
       // The second mode (index 1, bitmask 2) must be NSRunLoopCommonModes
       contextForMode(myvars, NSRunLoopCommonModes);
+
+      /* Initialise inter-thread wakeup and performer structures.
+       */
+    {
+#ifdef _WIN32
+      if ((myvars->event = CreateEvent(NULL, TRUE, FALSE, NULL))
+	== INVALID_HANDLE_VALUE)
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create event to handle perform in thread"];
+	}
+#elif defined(HAVE_SYS_EVENTFD_H)
+      int	desc;
+
+      myvars->inputFd = -1;
+      myvars->outputFd = -1;
+      if ((desc = eventfd(0, 0)) >= 0)
+	{
+	  int	e;
+
+	  myvars->inputFd = desc;
+	  myvars->outputFd = desc;
+	  if ((e = fcntl(desc, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(desc, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	}
+      else
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create eventfd to handle perform in thread"];
+	}
+#else
+      int	fd[2];
+
+      if (pipe(fd) == 0)
+	{
+	  int	e;
+
+	  myvars->inputFd = fd[0];
+	  myvars->outputFd = fd[1];
+	  if ((e = fcntl(myvars->inputFd, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(myvars->inputFd, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	  if ((e = fcntl(myvars->outputFd, F_GETFL, 0)) >= 0)
+	    {
+	      e |= O_NONBLOCK;
+	      if (fcntl(myvars->outputFd, F_SETFL, e) < 0)
+		{
+		  [NSException raise: NSInternalInconsistencyException
+		    format: @"Failed to set non block for perform in thread"];
+		}
+	    }
+	  else
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+		format: @"Failed to get non block for perform in thread"];
+	    }
+	}
+      else
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create pipe to handle perform in thread"];
+	}
+#endif
+    }
+      GS_MUTEX_INIT(myvars->threadLock);
+      myvars->threadPerformers = [NSMutableArray new];
 
       /* Initialise the lock and array for holding performers.
        */
@@ -944,22 +1043,185 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 
 - (void) wake
 {
-  [myvars->threadInfo wakeFor: nil];
+  [self _wakeForThreadPerformer: nil];
 }
 @end
 
-@implementation	NSRunLoop (modes)
-- (BOOL) _currentModeIsCommon
-{
-  GSRunLoopCtxt	*context;
 
-  context = contextForMode(myvars, [self currentMode]);
-  if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
+@implementation NSRunLoop (ThreadPerformers)
+
+- (BOOL) _fireThreadPerformers
+{
+  unsigned		count;
+  NSMutableArray	*pending;
+
+  GS_MUTEX_LOCK(myvars->threadLock);
+  pending = myvars->threadPerformers;
+  count = [pending count];
+  if (count > 0)
     {
+      GSRunLoopCtxt	*context = myvars->currentContext;
+      uint64_t		bits = (UINT64_C(1) << context->modeIndex);
+      unsigned		index = 0;
+      GS_BEGINITEMBUF(candidates, count, GSThreadPerform*) 
+
+      if ((bits & myvars->commonModeMask) == bits)
+	{
+	  bits |= RunLoopCommonModesBit;
+	}
+
+      GS_FOR_IN(GSThreadPerform*, p, pending)
+	{
+	  uint64_t	mask = [p modes];
+
+	  if ((bits & mask) != 0)
+	    {
+	      candidates[index++] = RETAIN(p);
+	    }
+	}
+      GS_END_FOR(pending)
+      count = index;
+      while (index-- > 0)
+	{
+	  [pending removeObjectIdenticalTo: candidates[index]];
+	}
+      GS_MUTEX_UNLOCK(myvars->threadLock);
+
+      while (count-- > 0)
+	{
+	  [candidates[count] fire];
+	  RELEASE(candidates[count]);
+	}
+      GS_ENDITEMBUF() 
       return YES;
     }
+  GS_MUTEX_UNLOCK(myvars->threadLock);
   return NO;
 }
+
+- (void) _invalidateThreadPerformers
+{
+  NSArray	*p;
+
+  GS_MUTEX_LOCK(myvars->threadLock);
+  p = AUTORELEASE(myvars->threadPerformers);
+  myvars->threadPerformers = nil;
+#ifdef _WIN32
+  if (myvars->event != INVALID_HANDLE_VALUE)
+    {
+      CloseHandle(myvars->event);
+      myvars->event = INVALID_HANDLE_VALUE;
+    }
+#else
+  if (myvars->inputFd >= 0)
+    {
+      close(myvars->inputFd);
+    }
+  if (myvars->outputFd >= 0 && myvars->outputFd != myvars->inputFd)
+    {
+      close(myvars->outputFd);
+    }
+  myvars->inputFd = -1;
+  myvars->outputFd = -1;
+#endif
+  GS_MUTEX_UNLOCK(myvars->threadLock);
+  [p makeObjectsPerformSelector: @selector(invalidate)];
+}
+
+- (void) _resetThreadWakeup
+{
+  GS_MUTEX_LOCK(myvars->threadLock);
+#if defined(_WIN32)
+  if (myvars->event != INVALID_HANDLE_VALUE)
+    {
+      if (ResetEvent(myvars->event) == 0)
+	{
+	  NSLog(@"Reset event failed - %@", [NSError _last]);
+	}
+    }
+#elif defined(HAVE_SYS_EVENTFD_H)
+  if (myvars->inputFd >= 0)
+    {
+      uint64_t	val;
+
+      read(myvars->inputFd, &val, 8);
+    }
+#else
+  if (myvars->inputFd >= 0)
+    {
+      char	buf[BUFSIZ];
+
+      while (read(myvars->inputFd, buf, sizeof(buf)) > 0)
+	;
+    }
+#endif
+  GS_MUTEX_UNLOCK(myvars->threadLock);
+}
+
+- (void) _wakeForThreadPerformer: (id)performer
+{
+  BOOL	signalled;
+
+  GS_MUTEX_LOCK(myvars->threadLock);
+  signalled = ([myvars->threadPerformers count] > 0) ? YES : NO;
+
+#if defined(_WIN32)
+  if (NO == signalled && INVALID_HANDLE_VALUE != myvars->event)
+    {
+      if (SetEvent(myvars->event) == 0)
+	{
+	  NSLog(@"Set event failed - %@", [NSError _last]);
+	}
+      else
+	{
+	  signalled = YES;
+	}
+    }
+#elif defined(HAVE_SYS_EVENTFD_H)
+  if (NO == signalled && myvars->outputFd >= 0)
+    {
+      uint64_t	val = 1;
+
+      signalled = (write(myvars->outputFd, &val, 8) > 0) ? YES : NO;
+    }
+#else
+  if (NO == signalled)
+    {
+      NSTimeInterval	start = 0.0;
+
+      while (myvars->outputFd >= 0
+	&& NO == (signalled = (write(myvars->outputFd, "0", 1) == 1) ? YES : NO))
+	{
+	  NSTimeInterval	now = [NSDate timeIntervalSinceReferenceDate];
+
+	  if (0.0 == start)
+	    {
+	      start = now;
+	    }
+	  else if (now - start >= 1.0)
+	    {
+	      NSLog(@"Unable to signal %@ within a second; blocked?", self);
+	      break;
+	    }
+	  GS_MUTEX_UNLOCK(myvars->threadLock);
+	  GS_MUTEX_LOCK(myvars->threadLock);
+	}
+    }
+#endif
+
+  if (signalled && performer != nil)
+    {
+      [myvars->threadPerformers addObject: performer];
+      NSDebugMLLog(@"NSRunLoop", @"Added %@ thread", performer);
+    }
+  GS_MUTEX_UNLOCK(myvars->threadLock);
+
+  if (NO == signalled && performer != nil)
+    {
+      [performer invalidate];
+    }
+}
+
 @end
 
 /**
@@ -1006,21 +1268,33 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
     }
 }
 
-+ (NSRunLoop*) _runLoopForThread: (NSThread*) aThread
+NSRunLoop *
+GSRunLoopForThread(NSThread *aThread)
 {
-  GSRunLoopThreadInfo	*info = GSRunLoopInfoForThread(aThread);
-  NSRunLoop             *loop = info->loop;
+  NSRunLoop	*loop;
+
+  if (aThread == nil)
+    {
+      aThread = GSCurrentThread();
+    }
+  loop = aThread->_runLoop;
 
   if (nil == loop)
     {
-      NSThread	*t = GSCurrentThread();
+      static gs_mutex_t	loopLock = GS_MUTEX_INIT_STATIC;
+      NSThread		*t = GSCurrentThread();
+      NSRunLoop		*newLoop = [[NSRunLoop alloc] _init];
 
-      loop = info->loop = [[self alloc] _init];
-
-      /* The loop must only be used by the specified thread.
-       */
-      ((GSRLInternal*)loop->_internal)->currentThread = aThread;
-      ((GSRLInternal*)loop->_internal)->threadInfo = info;
+      ((GSRLInternal*)newLoop->_internal)->currentThread = aThread;
+      GS_MUTEX_LOCK(loopLock);
+      if (aThread->_runLoop == nil)
+	{
+	  aThread->_runLoop = newLoop;
+	  newLoop = nil;
+	}
+      GS_MUTEX_UNLOCK(loopLock);
+      IF_NO_GC(if (newLoop) [newLoop release];)
+      loop = aThread->_runLoop;
 
       /* If this is the main thread, set up a housekeeping timer.
        */
@@ -1064,6 +1338,11 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   return loop;
 }
 
++ (NSRunLoop*) _runLoopForThread: (NSThread*) aThread
+{
+  return GSRunLoopForThread(aThread);
+}
+
 + (NSRunLoop*) currentRunLoop
 {
   return [self _runLoopForThread: nil];
@@ -1084,6 +1363,8 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 {
   if (myvars)
     {
+      [self _invalidateThreadPerformers];
+      GS_MUTEX_DESTROY(myvars->threadLock);
       GSIArrayEmpty(myvars->performers);
       NSZoneFree(myvars->performers->zone, (void*)myvars->performers);
       DESTROY(myvars->timersPending);
@@ -1477,8 +1758,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       start = [NSDate timeIntervalSinceReferenceDate];
     }
 
-  [myvars->threadInfo fire];
-[self _checkPerformers: context];	// FIXME inter-thread operations only
+  [self _fireThreadPerformers];
 
   NS_DURING
     {
@@ -1534,8 +1814,8 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 	{
 	  GSPrivateNotifyIdle(context->mode);
 	}
-      [myvars->threadInfo fire];
-[self _checkPerformers: context];	// FIXME inter-thread operations only
+      [self _fireThreadPerformers];
+
       GSPrivateNotifyASAP(context->mode);
 
       /* See if any timers should have fired while we were accepting input.
@@ -1582,7 +1862,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
   /* Process any pending notifications.
    */
   GSPrivateNotifyASAP(mode);
-  [myvars->threadInfo fire];
+  [self _fireThreadPerformers];
 [self _checkPerformers: context];	// FIXME inter-thread operations only
 
   /* Find out how long we can wait before first limit date.
@@ -1702,6 +1982,45 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       GS_MUTEX_UNLOCK(vars->timersLock);
     }
 }
+
+- (uint64_t) _mask: (NSArray*)modes
+{
+  uint64_t	bits = 0;
+
+  if (nil == modes)
+    {
+      bits = UINT64_MAX;	// Match all modes
+    }
+  else if ([modes isProxy])
+    {
+      GSRunLoopCtxt	*context;
+      unsigned		count;
+      unsigned		i;
+
+      count = [modes count];
+      for (i = 0; i < count; i++)
+	{
+	  context = contextForMode(myvars, [modes objectAtIndex: i]);
+	  if (context)
+	    {
+	      bits |= (UINT64_C(1) << context->modeIndex);
+	    }
+	}
+    }
+  else
+    {
+      GSRunLoopCtxt	*context;
+
+      GS_FOR_IN(NSString*, mode, modes)
+      context = contextForMode(myvars, mode);
+      if (context)
+	{
+	  bits |= (UINT64_C(1) << context->modeIndex);
+	}
+      GS_END_FOR(modes)
+    }
+  return bits;
+}
 @end
 
 
@@ -1808,40 +2127,8 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 		   order: (NSUInteger)order
 		   modes: (NSArray*)modes
 {
-  uint64_t	bits = 0;
+  uint64_t	bits = [self _mask: modes];
   unsigned	i;
-
-  if (nil == modes)
-    {
-      bits = UINT64_MAX;	// Match all modes
-    }
-  else if ([modes isProxy])
-    {
-      GSRunLoopCtxt	*context;
-      unsigned		count;
-
-      count = [modes count];
-      for (i = 0; i < count; i++)
-	{
-	  context = contextForMode(myvars, [modes objectAtIndex: i]);
-	  if (context)
-	    {
-	      bits |= (UINT64_C(1) << context->modeIndex);
-	    }
-	}
-    }
-  else
-    {
-      GSRunLoopCtxt	*context;
-
-      GS_FOR_IN(NSString*, mode, modes)
-      context = contextForMode(myvars, mode);
-      if (context)
-	{
-	  bits |= (UINT64_C(1) << context->modeIndex);
-	}
-      GS_END_FOR(modes)
-    }
 
   if (bits)
     {

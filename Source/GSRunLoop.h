@@ -106,8 +106,16 @@ typedef struct {
   NSMapTable            *contextMap;            /* Hash lookup by mode */
   GSRunLoopCtxt         *contexts[64];          /* Context for each mode */
   NSThread              *currentThread;         /* Our thread, not retained */
-  GSRunLoopThreadInfo   *threadInfo;		/* Not retained */
   GSRunLoopCtxt         *currentContext;        /* Not retained */
+
+  gs_mutex_t		threadLock;		/* Protect threadPerformers & wakeup */
+  NSMutableArray	*threadPerformers;	/* Performers from other threads */
+#ifdef _WIN32
+  HANDLE		event;			/* Win32 wakeup event handle */
+#else
+  int			inputFd;		/* Pipe/eventfd read descriptor */
+  int			outputFd;		/* Pipe/eventfd write descriptor */
+#endif
 
   gs_mutex_t		performersLock;		/* Protect performers loop */
   GSIArray              performers;     	/* Actions to be performed */
@@ -173,6 +181,13 @@ typedef struct {
 
 @end
 
+@interface NSRunLoop (ThreadPerformers)
+- (BOOL) _fireThreadPerformers;
+- (void) _invalidateThreadPerformers;
+- (void) _resetThreadWakeup;
+- (void) _wakeForThreadPerformer: (id)performer;
+@end
+
 BOOL
 GSPrivateEventSignal(GSRLEvents *events, RunLoopEventType type,
   void *handle, void *extra, BOOL debug) GS_ATTRIB_PRIVATE;
@@ -185,5 +200,30 @@ void GSPrivateDispatchDrain(void *handle) GS_ATTRIB_PRIVATE;
  */
 void * GSPrivateDispatchHandle() GS_ATTRIB_PRIVATE;
 #endif
+
+@interface GSThreadPerform : NSObject
+{
+  id			receiver;
+  id			argument;
+  SEL			selector;
+  NSConditionLock	*lock;		// Not retained.
+  uint64_t		modes;
+  BOOL                  invalidated;
+@public
+  NSException           *exception;
+}
++ (NSArray*) commonModes;
++ (GSThreadPerform*) newForReceiver: (id)r
+			   argument: (id)a
+			   selector: (SEL)s
+			     inLoop: (NSRunLoop*)p
+			      modes: (NSArray*)m
+			       lock: (NSConditionLock*)l;
+- (void) fire;
+- (void) invalidate;
+- (BOOL) isInvalidated;
+- (uint64_t) modes;
+@end
+
 
 #endif /* __GSRunLoop_h_GNUSTEP_BASE_INCLUDE */

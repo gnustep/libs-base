@@ -351,47 +351,14 @@ typedef enum {
 + (NSString*) nameOfEventType: (RunLoopEventType)type;
 #endif
 + (void) _repositionTimer: (NSTimer*)timer;
+- (uint64_t) _mask: (NSArray*)modes;
 @end
 
-/* Used to handle events performed in one thread from another.
+/* Return (and optionally create) NSRunLoop for the specified thread
+ * (or the current thread if aThread is nil).
  */
-@interface      GSRunLoopThreadInfo : NSObject
-{
-  @public
-  NSRunLoop             *loop;
-  NSLock                *lock;
-  NSMutableArray        *performers;
-#ifdef _WIN32
-  HANDLE	        event;
-#else
-  int                   inputFd;
-  int                   outputFd;
-#endif	
-}
-/* Fire all pending performers matching the current threads run loop mode.
- * Returns YES if any matching performer was found.
- */
-- (BOOL) fire;
-/* Cancel all pending performers.
- */
-- (void) invalidate;
-/* Read event notifications from the event source. This must only be called
- * when a run loop has determined the the source has been triggered.
- */
-- (void) reset;
-/* May be called from any thread to wake the run loop.
- * Optionally add a performer to be run in the loop's thread upon waking.
- */
-- (void) wakeFor: (id)performer;
-@end
-
-/* Return (and optionally create) GSRunLoopThreadInfo for the specified
- * thread (or the current thread if aThread is nil).<br />
- * If aThread is nil and no value is set for the current thread, create
- * a GSRunLoopThreadInfo and set it for the current thread.
- */
-GSRunLoopThreadInfo *
-GSRunLoopInfoForThread(NSThread *aThread) GS_ATTRIB_PRIVATE;
+NSRunLoop *
+GSRunLoopForThread(NSThread *aThread) GS_ATTRIB_PRIVATE;
 
 /* Used by NSException uncaught exception handler - must not call any
  * methods/functions which might cause a recursive exception.
