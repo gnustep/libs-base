@@ -67,5 +67,49 @@ int main(void)
   is = [NSInputStream inputStreamWithData: data];
   PASS_EQUAL([NSJSONSerialization JSONObjectWithStream: is options: 0 error: 0],
     obj, "Round trip worked through stream");
+
+  {
+    id	bad = [NSValue valueWithPointer: NULL];
+    id	badKey = [NSDictionary dictionaryWithObject: @"v"
+      forKey: [NSNumber numberWithInt: 1]];
+    id	invalid[] = {
+      [NSArray arrayWithObject: bad],
+      [NSDictionary dictionaryWithObject: bad forKey: @"a"],
+      [NSArray arrayWithObject:
+	[NSDictionary dictionaryWithObject: [NSArray arrayWithObject: bad]
+				    forKey: @"a"]],
+      [NSArray arrayWithObject: badKey],
+      [NSDictionary dictionaryWithObject: badKey forKey: @"a"],
+      [NSArray arrayWithObject: [NSNumber numberWithDouble: NAN]],
+      [NSDictionary dictionaryWithObject: [NSNumber numberWithDouble: INFINITY]
+				  forKey: @"a"],
+      [NSArray arrayWithObject: [NSNumber numberWithFloat: -INFINITY]],
+      [NSArray arrayWithObject: [NSDecimalNumber notANumber]]
+    };
+    const char	*names[] = {
+      "invalid value in an array",
+      "invalid value in a dictionary",
+      "invalid value two levels deep",
+      "non-string key in a dictionary in an array",
+      "non-string key in a dictionary in a dictionary",
+      "NaN",
+      "infinity",
+      "negative infinity",
+      "decimal not-a-number"
+    };
+
+    for (i = 0; i < (int)(sizeof(invalid) / sizeof(*invalid)); i++)
+      {
+	NSError	*e = nil;
+
+	PASS(NO == [NSJSONSerialization isValidJSONObject: invalid[i]],
+	  "nested %s is not a valid JSON object", names[i])
+	data = [NSJSONSerialization dataWithJSONObject: invalid[i]
+					       options: 0
+						 error: &e];
+	PASS(data == nil && e != nil,
+	  "nested %s gives no data and an error", names[i])
+      }
+  }
   return 0;
 }

@@ -29,6 +29,7 @@
 */
 
 #import "common.h"
+#include <math.h>
 #import "Foundation/NSArray.h"
 #import "Foundation/NSByteOrder.h"
 #import "Foundation/NSCharacterSet.h"
@@ -937,7 +938,7 @@ writeObject(id obj, NSMutableString *output, NSInteger tabs, NSJSONWritingOption
         writeComma = YES;
         writeNewline(output, tabs, opt);
         writeTabs(output, tabs, opt);
-        writeObject(o, output, tabs, opt);
+        if (!writeObject(o, output, tabs, opt)) { return NO; }
       GS_END_FOR(obj)
       tabs--;
       writeNewline(output, tabs, opt);
@@ -970,7 +971,10 @@ writeObject(id obj, NSMutableString *output, NSInteger tabs, NSJSONWritingOption
         [output appendString: @":"];
 	if (opt & NSJSONWritingPrettyPrinted)
 	  [output appendString: @" "];
-        writeObject([obj objectForKey: o], output, tabs, opt);
+        if (!writeObject([obj objectForKey: o], output, tabs, opt))
+          {
+            return NO;
+          }
       GS_END_FOR(keys)
 
       tabs--;
@@ -1088,7 +1092,14 @@ writeObject(id obj, NSMutableString *output, NSInteger tabs, NSJSONWritingOption
 	}
       else
         {
-          [output appendFormat: @"%.17g", [(NSNumber*)obj doubleValue]];
+          double	d = [(NSNumber*)obj doubleValue];
+
+          // JSON has no representation of NaN or infinity
+          if (!isfinite(d))
+            {
+              return NO;
+            }
+          [output appendFormat: @"%.17g", d];
         }
     }
   else if ([obj isKindOfClass: NSNullClass])
