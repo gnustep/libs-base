@@ -79,13 +79,14 @@ NSString * const NSStreamSOCKSProxyVersionKey
 /*
  * Determine the type of event to use when adding a stream to the run loop.
  * By default add as an 'ET_TRIGGER' so that the stream will be notified
- * every time the loop runs (the event id/reference must be the address of
+ * when explicitly signalled (the event id/reference must be the address of
  * the stream itsself to ensure that event/type is unique).
  *
  * Streams which actually expect to wait for I/O events must be added with
  * the appropriate information for the loop to signal them.
  */
-static RunLoopEventType typeForStream(NSStream *aStream)
+static RunLoopEventType
+typeForStream(NSStream *aStream)
 {
   if ([aStream _loopID] == (void*)aStream)
     {

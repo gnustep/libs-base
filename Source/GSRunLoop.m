@@ -14,7 +14,7 @@
 #import "Foundation/NSPort.h"
 #import "Foundation/NSStream.h"
 #define	GENERICCTXT	1
-#import "GSRunLoopCtxt.h"
+#import "GSRunLoop.h"
 #import "GSRunLoopWatcher.h"
 #import "GSPrivate.h"
 

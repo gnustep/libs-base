@@ -1,5 +1,5 @@
-#ifndef __GSRunLoopCtxt_h_GNUSTEP_BASE_INCLUDE
-#define __GSRunLoopCtxt_h_GNUSTEP_BASE_INCLUDE
+#ifndef __GSRunLoop_h_GNUSTEP_BASE_INCLUDE
+#define __GSRunLoop_h_GNUSTEP_BASE_INCLUDE
 /** 
    Copyright (C) 2008-2026 Free Software Foundation, Inc.
 
@@ -186,4 +186,4 @@ void GSPrivateDispatchDrain(void *handle) GS_ATTRIB_PRIVATE;
 void * GSPrivateDispatchHandle() GS_ATTRIB_PRIVATE;
 #endif
 
-#endif /* __GSRunLoopCtxt_h_GNUSTEP_BASE_INCLUDE */
+#endif /* __GSRunLoop_h_GNUSTEP_BASE_INCLUDE */

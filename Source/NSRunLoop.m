@@ -43,7 +43,7 @@
 #import "Foundation/NSStream.h"
 #import "Foundation/NSThread.h"
 #import "Foundation/NSInvocation.h"
-#import "GSRunLoopCtxt.h"
+#import "GSRunLoop.h"
 #import "GSRunLoopWatcher.h"
 #import "GSStream.h"
 
@@ -301,7 +301,7 @@ timerCmp(GSIArrayItem a, GSIArrayItem b)
   return [a.obj compare: b.obj];
 }
 
-/* See GSRunLoopCtxt.h
+/* See GSRunLoop.h
  */
 #define myvars	((GSRLInternal*)_internal)
                                               

@@ -158,7 +158,7 @@ typedef struct {
 #import "Foundation/NSValue.h"
 
 #import "GSPrivate.h"
-#import "GSRunLoopCtxt.h"
+#import "GSRunLoop.h"
 
 #if defined(HAVE_PTHREAD_NP_H)
 #  include <pthread_np.h>
