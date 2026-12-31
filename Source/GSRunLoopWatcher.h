@@ -63,7 +63,7 @@
   void			*data;
   id			receiver;
   RunLoopEventType	type;
-  unsigned 		count;
+  uint64_t		modeMask;
 }
 - (id) initWithType: (RunLoopEventType)type
 	   receiver: (id)anObj

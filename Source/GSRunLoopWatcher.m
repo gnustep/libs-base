@@ -42,6 +42,7 @@
   _invalidated = NO;
   receiver = anObj;
   data = item;
+  modeMask = 0;
   switch (aType)
     {
 #if	defined(_WIN32)

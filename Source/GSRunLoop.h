@@ -126,6 +126,25 @@ typedef struct {
   GSIArray		timersUnused;		/* Timers already checked */
   unsigned		timersMax;		/* Number of timers scheduled */
 
+  GSIArray		watchers;		/* Watchers across all modes */
+  GSIMapTable		portMap;		/* Handle to port in watchers */
+  GSIMapTable		oldPortMap;		/* Handle to port in watchers */
+  unsigned		maxWatchers;		/* Number of watchers */
+#if	defined(_WIN32)
+  NSMapTable            *handleMap;		/* Maps handles to events */
+  NSMapTable            *winMsgMap;		/* Maps messages to events */
+#else
+#ifdef  HAVE_POLL_F
+  struct pollInfo {
+    struct pollfd 	*pollfds;
+    unsigned		capacity;		/* Size of pollfds array */
+    unsigned		count;			/* Number of used entries */
+    int			*index;			/* Map fd to pollfds index */
+    unsigned		limit;			/* Highest file descriptor */
+  } ss;						/* System Specific information */
+#endif
+#endif
+
 } GSRLInternal;
 
 
@@ -143,25 +162,7 @@ typedef struct {
   GSRLInternal		*loop;		/** Pointer into owning loop.	*/
   NSString		*mode;		/** The mode for this context.	*/
   unsigned		modeIndex;	/** Index of mode within loop.	*/
-  GSIArray		watchers;	/** The watchers in this mode.	*/
-  GSIMapTable		portMap;	/** Handle to port in watchers. */
-  GSIMapTable		oldPortMap;	/** Handle to port in watchers. */
   unsigned		maxPerformers;
-  unsigned		maxWatchers;
-#if	defined(_WIN32)
-  NSMapTable            *handleMap;	/** Maps handles to events.	*/
-  NSMapTable            *winMsgMap;	/** Maps messages to events.	*/
-#else
-#ifdef  HAVE_POLL_F
-  struct pollInfo {
-    struct pollfd 	*pollfds;
-    unsigned		capacity;	/** Size of pollfds array.	*/
-    unsigned		count;		/** Number of used entries.	*/
-    int			*index;		/** Map fd to pollfds index.	*/
-    unsigned		limit;		/** Highest file descriptor.	*/
-  } ss;					/** System Specific information	*/
-#endif
-#endif
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
 - (BOOL) runnable;	// Whether the loop can run in this mode

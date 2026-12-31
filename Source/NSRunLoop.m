@@ -513,19 +513,20 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
    limit-date order. */
 - (void) _addWatcher: (GSRunLoopWatcher*) item forMode: (NSString*)mode
 {
-  GSRunLoopCtxt	*context;
+  GSRunLoopCtxt	*context = contextForMode(myvars, mode);
+  uint64_t	modeBit = (UINT64_C(1) << context->modeIndex);
   GSIArray	watchers;
   unsigned	i;
 
-  context = contextForMode(myvars, mode);
-  watchers = context->watchers;
+  item->modeMask |= modeBit;
+  watchers = myvars->watchers;
   GSIArrayAddItem(watchers, (GSIArrayItem)((id)item));
   i = GSIArrayCount(watchers);
-  if (i % 1000 == 0 && i > context->maxWatchers)
+  if (i % 1000 == 0 && i > myvars->maxWatchers)
     {
-      context->maxWatchers = i;
-      NSLog(@"WARNING ... there are %u watchers scheduled in mode %@ of %@",
-	i, mode, self);
+      myvars->maxWatchers = i;
+      NSLog(@"WARNING ... there are %u watchers scheduled in %@",
+	i, self);
     }
 }
 
@@ -656,7 +657,8 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
   context = contextForMode(myvars, mode);
   if (context != nil)
     {
-      GSIArray	watchers = context->watchers;
+      uint64_t	modeBit = (UINT64_C(1) << context->modeIndex);
+      GSIArray	watchers = myvars->watchers;
       unsigned	i = GSIArrayCount(watchers);
 
       while (i-- > 0)
@@ -664,7 +666,9 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 	  GSRunLoopWatcher	*info;
 
 	  info = GSIArrayItemAtIndex(watchers, i).obj;
-	  if (info->type == type && info->data == data)
+	  if (NO == info->_invalidated
+	    && (info->modeMask & modeBit) != 0
+	    && info->type == type && info->data == data)
 	    {
 	      return info;
 	    }
@@ -701,7 +705,8 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
   context = contextForMode(myvars, mode);
   if (context != nil)
     {
-      GSIArray	watchers = context->watchers;
+      uint64_t	modeBit = (UINT64_C(1) << context->modeIndex);
+      GSIArray	watchers = myvars->watchers;
       unsigned	i = GSIArrayCount(watchers);
       BOOL	found = NO;
 
@@ -710,35 +715,25 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 	  GSRunLoopWatcher	*info;
 
 	  info = GSIArrayItemAtIndex(watchers, i).obj;
-	  if (info->type == type && info->data == data)
+	  if ((info->modeMask & modeBit) != 0
+	    && info->type == type && info->data == data)
 	    {
-	      info->_invalidated = YES;
-	      GSIArrayRemoveItemAtIndex(watchers, i);
+	      info->modeMask &= ~modeBit;
+	      if (0 == info->modeMask)
+		{
+		  info->_invalidated = YES;
+		  GSIArrayRemoveItemAtIndex(watchers, i);
+		}
 	      found = YES;
 	    }
 	}
       if (found)
 	{
 	  /* Perform any cleanup of file descriptor monitoring by clearing
-	   * the descriptor in any possibly relevant modes.  If a mode still
-	   * needs the descriptor it should set it next time it polls.
+	   * the descriptor in the loop.  If an active mode still needs the
+	   * descriptor it will set it next time it polls.
 	   */
-	  if (context == myvars->contexts[1])
-	    {
-	      uint64_t	mask = myvars->commonModeMask;
-
-              while (mask)
-                {
-                  int	modeIndex = GET_INDEX_AND_CLEAR_BIT(mask);
-
-                  context = myvars->contexts[modeIndex];
-		  [context clearWatcher: data type: type];
-                }
-	    }
-	  else
-	    {
-	      [context clearWatcher: data type: type];
-	    }
+	  [context clearWatcher: data type: type];
 	}
     }
 }
@@ -780,7 +775,11 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
           watcher: (id<RunLoopEvents>)watcher
           forMode: (NSString*)mode
 {
-  GSRunLoopWatcher	*info;
+  GSRunLoopCtxt		*context;
+  uint64_t		modeBit;
+  GSIArray		watchers = myvars->watchers;
+  GSRunLoopWatcher	*existing = nil;
+  unsigned		i;
 
   if (mode == nil)
     {
@@ -791,17 +790,37 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
 	}
     }
 
-  info = [self _getWatcher: data type: type forMode: mode];
+  context = contextForMode(myvars, mode);
+  modeBit = (UINT64_C(1) << context->modeIndex);
 
-  if (info != nil && (id)info->receiver == (id)watcher)
+  i = GSIArrayCount(watchers);
+  while (i-- > 0)
     {
-      /* Increment usage count for this watcher. */
-      info->count++;
+      GSRunLoopWatcher	*info = GSIArrayItemAtIndex(watchers, i).obj;
+
+      if (NO == info->_invalidated && info->type == type && info->data == data)
+	{
+	  if ((id)info->receiver == (id)watcher)
+	    {
+	      existing = info;
+	      break;
+	    }
+	  else if ((info->modeMask & modeBit) != 0)
+	    {
+	      /* Remove any existing handler for another watcher in this mode. */
+	      [self _removeWatcher: data type: type forMode: mode];
+	    }
+	}
+    }
+
+  if (existing != nil)
+    {
+      /* Add mode bit if not already present; ignore duplicate additions. */
+      existing->modeMask |= modeBit;
     }
   else
     {
-      /* Remove any existing handler for another watcher. */
-      [self _removeWatcher: data type: type forMode: mode];
+      GSRunLoopWatcher	*info;
 
       /* Create new object to hold information. */
       info = [[GSRunLoopWatcher alloc] initWithType: type
@@ -871,28 +890,7 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 	  mode = NSDefaultRunLoopMode;
 	}
     }
-  if (removeAll)
-    {
-      [self _removeWatcher: data type: type forMode: mode];
-    }
-  else
-    {
-      GSRunLoopWatcher	*info;
-
-      info = [self _getWatcher: data type: type forMode: mode];
-
-      if (info)
-	{
-	  if (info->count == 0)
-	    {
-	      [self _removeWatcher: data type: type forMode: mode];
-  	    }
-	  else
-	    {
-	      info->count--;
-	    }
-	}
-    }
+  [self _removeWatcher: data type: type forMode: mode];
   NSDebugMLLog(@"NSRunLoop", @"remove event %p type %@ in %@",
     data, [NSRunLoop nameOfEventType: type], mode);
 }
@@ -1165,6 +1163,21 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
       DESTROY(myvars->timersPending);
       GSIArrayEmpty(myvars->timersUnused);
       NSZoneFree(myvars->timersUnused->zone, (void*)myvars->timersUnused);
+      GSIArrayEmpty(myvars->watchers);
+      NSZoneFree(myvars->watchers->zone, (void*)myvars->watchers);
+      GSIMapEmptyMap(myvars->portMap);
+      NSZoneFree(myvars->portMap->zone, (void*)myvars->portMap);
+      GSIMapEmptyMap(myvars->oldPortMap);
+      NSZoneFree(myvars->oldPortMap->zone, (void*)myvars->oldPortMap);
+#if	defined(_WIN32)
+      if (myvars->handleMap) DESTROY(myvars->handleMap);
+      if (myvars->winMsgMap) DESTROY(myvars->winMsgMap);
+#else
+#ifdef  HAVE_POLL_F
+      if (myvars->ss.pollfds) NSZoneFree(NSDefaultMallocZone(), myvars->ss.pollfds);
+      if (myvars->ss.index) NSZoneFree(NSDefaultMallocZone(), myvars->ss.index);
+#endif
+#endif
       if (myvars->contextMap != 0)
 	{
 	  NSFreeMapTable(myvars->contextMap);
@@ -1450,43 +1463,28 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
     }
   else
     {
-      GSIArray		watchers = context->watchers;
+      GSIArray		watchers = myvars->watchers;
       unsigned		i = GSIArrayCount(watchers);
+      uint64_t		watchBits = (UINT64_C(1) << context->modeIndex);
+
+      if (myvars->commonModeMask & watchBits)
+	{
+	  watchBits |= RunLoopCommonModesBit;
+	}
 
       while (i-- > 0)
         {
           GSRunLoopWatcher	*w = GSIArrayItemAtIndex(watchers, i).obj;
 
-          if (w->_invalidated == YES)
+          if (w->_invalidated == YES || 0 == w->modeMask)
             {
               GSIArrayRemoveItemAtIndex(watchers, i);
             }
+          else if ((w->modeMask & watchBits) != 0)
+            {
+              when = theFuture;
+            }
         }
-      if (GSIArrayCount(watchers) > 0)
-        {
-          when = theFuture;
-        }
-      else if (myvars->commonModeMask & (UINT64_C(1) << context->modeIndex))
-	{
-	  /* Also check for common mode watchers since the current mode
-	   * is one of the common modes.
-	   */
-	  watchers = myvars->contexts[1]->watchers;
-	  i = GSIArrayCount(watchers);
-	  while (i-- > 0)
-	    {
-	      GSRunLoopWatcher	*w = GSIArrayItemAtIndex(watchers, i).obj;
-
-	      if (w->_invalidated == YES)
-		{
-		  GSIArrayRemoveItemAtIndex(watchers, i);
-		}
-	    }
-	  if (GSIArrayCount(watchers) > 0)
-	    {
-	      when = theFuture;
-	    }
-	}
     }
 
   return when;
@@ -1901,6 +1899,21 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
       myvars->timersUnused
 	= NSZoneMalloc(NSDefaultMallocZone(), sizeof(GSIArray_t));
       GSIArrayInitWithZoneAndCapacity(myvars->timersUnused, z, 8);
+
+      /* Initialise the data structures for holding watchers.
+       */
+      myvars->watchers = NSZoneMalloc(z, sizeof(GSIArray_t));
+      GSIArrayInitWithZoneAndCapacity(myvars->watchers, z, 8);
+      myvars->portMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
+      GSIMapInitWithZoneAndCapacity(myvars->portMap, z, 8);
+      myvars->oldPortMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
+      GSIMapInitWithZoneAndCapacity(myvars->oldPortMap, z, 8);
+#if	defined(_WIN32)
+      myvars->handleMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+	[myvars->contexts[0] watcherCallbacks], 0);
+      myvars->winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
+	[myvars->contexts[0] watcherCallbacks], 0);
+#endif
 
     }
   return self;

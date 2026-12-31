@@ -235,20 +235,14 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 - (void) dealloc
 {
   RELEASE(mode);
-  GSIArrayEmpty(watchers);
-  NSZoneFree(watchers->zone, (void*)watchers);
   DEALLOC
 }
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l
 {
   if (nil != (self = [super init]))
     {
-      NSZone	*z = [self zone];
-
       mode = [theMode copy];
       loop = l;
-      watchers = NSZoneMalloc(z, sizeof(GSIArray_t));
-      GSIArrayInitWithZoneAndCapacity(watchers, z, 8);
     }
   return self;
 }
@@ -277,7 +271,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
     {
       case ET_HANDLE:
         handle = (HANDLE)(size_t)data;
-        NSMapRemove(handleMap, (void*)handle);
+        NSMapRemove(loop->handleMap, (void*)handle);
         break;
 
       case ET_RPORT:
@@ -290,7 +284,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
           NSMapEnumerator enumerator;
           void *key;
 
-          enumerator = NSEnumerateMapTable(handleMap);
+          enumerator = NSEnumerateMapTable(loop->handleMap);
 
           while (NSNextMapEnumeratorPair(&enumerator,
 	    &key, (void**)&watcher))
@@ -298,7 +292,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
               if (watcher->type == ET_RPORT
                 && watcher->data == data)
                 {
-                  NSMapRemove(handleMap, key);
+                  NSMapRemove(loop->handleMap, key);
                 }
             }
           NSEndMapTableEnumeration(&enumerator);
@@ -307,7 +301,7 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 
       case ET_WINMSG:
         handle = (HANDLE)(size_t)data;
-        NSMapRemove(winMsgMap, (void*)handle);
+        NSMapRemove(loop->winMsgMap, (void*)handle);
         break;
 
       case ET_TRIGGER:
@@ -323,15 +317,15 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   switch (type)
     {
       case ET_EDESC: 
-	clrPollfd(fd, POLLPRI, &ss);
+	clrPollfd(fd, POLLPRI, &loop->ss);
 	break;
 
       case ET_RDESC: 
-	clrPollfd(fd, POLLIN, &ss);
+	clrPollfd(fd, POLLIN, &loop->ss);
 	break;
 
       case ET_WDESC: 
-	clrPollfd(fd, POLLOUT, &ss);
+	clrPollfd(fd, POLLOUT, &loop->ss);
 	break;
 
       case ET_TRIGGER:
@@ -345,138 +339,116 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 
 - (void) dealloc
 {
-#if	defined(_WIN32)
-  if (handleMap) DESTROY(handleMap);
-  if (winMsgMap) DESTROY(winMsgMap);
-#else
-#ifdef  HAVE_POLL_F
-  if (ss.pollfds) NSZoneFree(NSDefaultMallocZone(), ss.pollfds);
-  if (ss.index) NSZoneFree(NSDefaultMallocZone(), ss.index);
-#endif
-#endif
-  GSIMapEmptyMap(portMap);
-  NSZoneFree(portMap->zone, (void*)portMap);
-  GSIMapEmptyMap(oldPortMap);
-  NSZoneFree(oldPortMap->zone, (void*)oldPortMap);
   DEALLOC
 }
 
 - (BOOL) firedReady
 {
   GSRLEvents	*events = loop->events;
-  GSRunLoopCtxt	*ctxts[2];
-  NSUInteger	contextCount;
+  GSIArray	table = loop->watchers;
+  uint64_t	bits = (UINT64_C(1) << modeIndex);
+  NSUInteger	count;
+  NSUInteger	index;
   BOOL		debug = loop->isDebugging || GSDebugSet(@"NSRunLoop");
 
-  ctxts[0] = self;
-  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
+  if (loop->commonModeMask & bits)
     {
-      ctxts[1] = loop->contexts[1];
+      bits |= (UINT64_C(1) << CommonModesIndex);
     }
-  else
-    {
-      ctxts[1] = 0;
-    }
+
   GS_MUTEX_LOCK(events->lock);
-  for (contextCount = 0; contextCount < 2; contextCount++)
+  count = GSIArrayCount(table);
+  if (debug)
     {
-      GSRunLoopCtxt	*ctxt;
-      GSIArray		table;
-      GSRunLoopWatcher	*watcher;
+      NSLog(@"Checking %u watchers in %@", (unsigned)count, mode);
+    }
+
+  for (index = 0; index < count; index++)
+    {
+      GSRunLoopWatcher	*watcher = GSIArrayItemAtIndex(table, index).obj;
       GSIMapTable	map;
       GSIMapKey		key;
       GSIMapBucket  	bucket;
       GSIMapNode	node;
-      NSUInteger	count;
-      NSUInteger	index;
 
-      if (nil == (ctxt = ctxts[contextCount]))
+      if (watcher->_invalidated || 0 == watcher->modeMask)
 	{
-	  break;
-	}
-      table = ctxt->watchers;
-      count = GSIArrayCount(table);
-      if (debug)
-	{
-	  NSLog(@"Checking %u watchers in %@", (unsigned)count, ctxt->mode);
-	}
-
-      for (index = 0; index < count; index++)
-	{
-	  watcher = GSIArrayItemAtIndex(table, index).obj;
-	  if (watcher->_invalidated)
+	  while (watcher->_invalidated || 0 == watcher->modeMask)
 	    {
-	      while (watcher->_invalidated)
-		{
-		  if (debug)
-		    {
-		      NSLog(@"Remove invalidated watchers in %@", ctxt->mode);
-		    }
-		  GSIArrayRemoveItemAtIndex(table, index);
-		  if (index < --count)
-		    {
-		      watcher = GSIArrayItemAtIndex(table, index).obj;
-		    }
-		  else
-		    {
-		      break;
-		    }
-		}
-	      if (index >= count)
-		{
-		  break;	// No more watchers.
-		}
-	    }
-	  map = &events->signalled[watcher->type];
-	  key.ptr = watcher->data;
-	  bucket = GSIMapBucketForKey(map, key);
-	  node = GSIMapNodeForKeyInBucket(map, bucket, key);
-
-	  if (node)
-	    {
-	      void	*signalledValue = node->value.ptr;
-
 	      if (debug)
 		{
-		  NSLog(@"firing %@ with %"PRIdPTR" and %"PRIdPTR" in %@ to %@",
-		    [NSRunLoop nameOfEventType: watcher->type],
-		    (NSInteger)watcher->data, (NSInteger)signalledValue,
-		    ctxt->mode, watcher->receiver);
+		  NSLog(@"Remove invalidated watchers in %@", mode);
 		}
-	      if (ET_RPORT == watcher->type)
+	      GSIArrayRemoveItemAtIndex(table, index);
+	      if (index < --count)
 		{
-		  GSIArray	a = (GSIArray)node->value.ptr;
-
-		  /* A port can be signalled from multiple sockets, and we
-		   * track them in an array.
-		   * When firing, we take one and remove it.
-		   */
-		  signalledValue = GSIArrayItemAtIndex(a, 0).ptr;
-		  GSIArrayRemoveItemAtIndexNoRelease(a, 0);
-		  if (GSIArrayCount(a) == 0)
-		    {
-		      /* Nothing left to fire for this port.
-		       */
-		      GSIArrayEmpty(a);
-		      NSZoneFree(NSDefaultMallocZone(), a);
-		      GSIMapRemoveNodeFromMap(map, bucket, node);
-		      GSIMapFreeNode(map, node);
-		    }
+		  watcher = GSIArrayItemAtIndex(table, index).obj;
 		}
 	      else
 		{
-		  signalledValue = node->value.ptr;
+		  break;
+		}
+	    }
+	  if (index >= count)
+	    {
+	      break;	// No more watchers.
+	    }
+	}
+
+      if ((watcher->modeMask & bits) == 0)
+	{
+	  continue;
+	}
+
+      map = &events->signalled[watcher->type];
+      key.ptr = watcher->data;
+      bucket = GSIMapBucketForKey(map, key);
+      node = GSIMapNodeForKeyInBucket(map, bucket, key);
+
+      if (node)
+	{
+	  void	*signalledValue = node->value.ptr;
+
+	  if (debug)
+	    {
+	      NSLog(@"firing %@ with %"PRIdPTR" and %"PRIdPTR" in %@ to %@",
+		[NSRunLoop nameOfEventType: watcher->type],
+		(NSInteger)watcher->data, (NSInteger)signalledValue,
+		mode, watcher->receiver);
+	    }
+	  if (ET_RPORT == watcher->type)
+	    {
+	      GSIArray	a = (GSIArray)node->value.ptr;
+
+	      /* A port can be signalled from multiple sockets, and we
+	       * track them in an array.
+	       * When firing, we take one and remove it.
+	       */
+	      signalledValue = GSIArrayItemAtIndex(a, 0).ptr;
+	      GSIArrayRemoveItemAtIndexNoRelease(a, 0);
+	      if (GSIArrayCount(a) == 0)
+		{
+		  /* Nothing left to fire for this port.
+		   */
+		  GSIArrayEmpty(a);
+		  NSZoneFree(NSDefaultMallocZone(), a);
 		  GSIMapRemoveNodeFromMap(map, bucket, node);
 		  GSIMapFreeNode(map, node);
 		}
-	      GS_MUTEX_UNLOCK(events->lock);
-	      [watcher->receiver receivedEvent: watcher->data
-					  type: watcher->type
-					 extra: signalledValue
-				       forMode: mode];
-              GSPrivateNotifyASAP(mode);
-	      return YES;
 	    }
+	  else
+	    {
+	      signalledValue = node->value.ptr;
+	      GSIMapRemoveNodeFromMap(map, bucket, node);
+	      GSIMapFreeNode(map, node);
+	    }
+	  GS_MUTEX_UNLOCK(events->lock);
+	  [watcher->receiver receivedEvent: watcher->data
+				      type: watcher->type
+				     extra: signalledValue
+				   forMode: mode];
+          GSPrivateNotifyASAP(mode);
+	  return YES;
 	}
     }
   GS_MUTEX_UNLOCK(events->lock);
@@ -488,18 +460,6 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
 {
   if (nil != (self = [super initWithMode: theMode for: l]))
     {
-      NSZone	*z = [self zone];
-
-      portMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
-      GSIMapInitWithZoneAndCapacity(portMap, z, 8);
-      oldPortMap = NSZoneMalloc(z, sizeof(GSIMapTable_t));
-      GSIMapInitWithZoneAndCapacity(oldPortMap, z, 8);
-#if	defined(_WIN32)
-      handleMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
-	[self watcherCallbacks], 0);
-      winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
-	[self watcherCallbacks], 0);
-#endif
     }
   return self;
 }
@@ -545,18 +505,22 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 - (BOOL) pollUntil: (int64_t)microseconds
 {
   GSRLEvents            *events = loop->events;
+  GSIArray              table = loop->watchers;
+  uint64_t              bits = (UINT64_C(1) << modeIndex);
   BOOL                  immediate = NO;
   BOOL			fired = NO;
   BOOL			debug = loop->isDebugging || GSDebugSet(@"NSRunLoop");
 
+  if (loop->commonModeMask & bits)
+    {
+      bits |= (UINT64_C(1) << CommonModesIndex);
+    }
+{
 #if	defined(_WIN32)
-  GSRunLoopCtxt         *common = nil;
   NSMapEnumerator       hEnum;
   GSRunLoopWatcher      *watcher;
   HANDLE                handleArray[MAXIMUM_WAIT_OBJECTS];
   HANDLE                handle;
-  unsigned              modeCount;
-  unsigned              commonCount;
   unsigned              count;
   unsigned              i;
   unsigned              special = 0;
@@ -595,21 +559,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
         }
     }
 
-  /*
-   * Common-mode watchers must be included when appropriate.
-   */
-  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
-    {
-      common = loop->contexts[1];
-      commonCount = GSIArrayCount(common->watchers);
-    }
-  else
-    {
-      commonCount = 0;
-    }
-
-  modeCount = GSIArrayCount(watchers);
-
 #if GS_USE_LIBDISPATCH_RUNLOOP
   if (loop->isMainThread && loop->dispatchHandle != NULL
     && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
@@ -639,35 +588,26 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   /*
    * Build the Windows handle and message maps.
    */
-  NSResetMapTable(handleMap);
-  NSResetMapTable(winMsgMap);
+  NSResetMapTable(loop->handleMap);
+  NSResetMapTable(loop->winMsgMap);
   GS_MUTEX_LOCK(events->lock);
-  i = modeCount + commonCount;
+  i = GSIArrayCount(table);
 
   while (i-- > 0)
     {
-      GSIArray		table;
-      unsigned		pos;
       GSRunLoopWatcher	*info;
       GSIMapTable	map;
       GSIMapKey		key;
 
-      if (i >= modeCount)
-        {
-          table = common->watchers;
-          pos = i - modeCount;
-        }
-      else
-        {
-          table = watchers;
-          pos = i;
-        }
+      info = GSIArrayItemAtIndex(table, i).obj;
 
-      info = GSIArrayItemAtIndex(table, pos).obj;
-
-      if (info->_invalidated)
+      if (info->_invalidated || 0 == info->modeMask)
         {
-          GSIArrayRemoveItemAtIndex(table, pos);
+          GSIArrayRemoveItemAtIndex(table, i);
+          continue;
+        }
+      if ((info->modeMask & bits) == 0)
+        {
           continue;
         }
 
@@ -685,7 +625,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
           case ET_HANDLE:
             handle = (HANDLE)(size_t)info->data;
-            NSMapInsert(handleMap, handle, info);
+            NSMapInsert(loop->handleMap, handle, info);
             numHandles++;
             break;
 
@@ -717,7 +657,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
                 {
                   handle = (HANDLE)(size_t)portArray[portCount];
 
-                  NSMapInsert(handleMap, handle, info);
+                  NSMapInsert(loop->handleMap, handle, info);
                   numHandles++;
                 }
 
@@ -730,7 +670,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
           case ET_WINMSG:
             handle = (HANDLE)(size_t)info->data;
-            NSMapInsert(winMsgMap, handle, info);
+            NSMapInsert(loop->winMsgMap, handle, info);
             numWinMsgs++;
             break;
 
@@ -768,7 +708,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   if (count > 0)
     {
       i = special;
-      hEnum = NSEnumerateMapTable(handleMap);
+      hEnum = NSEnumerateMapTable(loop->handleMap);
 
       while (i < numHandles
           && NSNextMapEnumeratorPair(&hEnum,
@@ -789,11 +729,11 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
         {
           handle = msg.hwnd;
-          watcher = NSMapGet(winMsgMap, handle);
+          watcher = NSMapGet(loop->winMsgMap, handle);
 
           if (watcher == nil || watcher->_invalidated)
             {
-              watcher = NSMapGet(winMsgMap, 0);
+              watcher = NSMapGet(loop->winMsgMap, 0);
             }
 
           if (watcher != nil && watcher->_invalidated == NO)
@@ -883,11 +823,11 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
         {
           handle = msg.hwnd;
-          watcher = NSMapGet(winMsgMap, handle);
+          watcher = NSMapGet(loop->winMsgMap, handle);
 
           if (watcher == nil || watcher->_invalidated)
             {
-              watcher = NSMapGet(winMsgMap, 0);
+              watcher = NSMapGet(loop->winMsgMap, 0);
             }
 
           if (watcher != nil && watcher->_invalidated == NO)
@@ -935,7 +875,7 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 #endif
       else
         {
-          watcher = NSMapGet(handleMap, handle);
+          watcher = NSMapGet(loop->handleMap, handle);
 
           if (watcher != nil && watcher->_invalidated == NO)
             {
@@ -953,11 +893,9 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 
 #else	/* _WIN32 */
 #ifdef  HAVE_POLL_F
-  GSRunLoopCtxt	*ctxts[2];
   GSIMapTable	map;
   int		milliseconds;
   int		poll_return;
-  unsigned	contextIndex;
   unsigned	i;
 
   if (debug)
@@ -966,110 +904,97 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	microseconds, mode);
     }
 
-  ctxts[0] = self;
-  if (loop->commonModeMask & (UINT64_C(1) << modeIndex))
+  /* Reset pollfds for this poll cycle so descriptors from inactive modes
+   * are not carried over.
+   */
+  for (i = 0; i < loop->ss.count; i++)
     {
-      ctxts[1] = loop->contexts[1];
+      loop->ss.index[loop->ss.pollfds[i].fd] = -1;
     }
-  else
-    {
-      ctxts[1] = 0;
-    }
+  loop->ss.count = 0;
 
   /* Watch for signals from other threads or libdispatch.
    */
   if (loop->inputFd >= 0)
     {
-      setPollfd(loop->inputFd, POLLIN, &ss);
+      setPollfd(loop->inputFd, POLLIN, &loop->ss);
     }
 #if GS_USE_LIBDISPATCH_RUNLOOP
   if (loop->isMainThread && loop->dispatchHandle != NULL
     && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
     {
-      setPollfd((int)(intptr_t)loop->dispatchHandle, POLLIN, &ss);
+      setPollfd((int)(intptr_t)loop->dispatchHandle, POLLIN, &loop->ss);
     }
 #endif
 
   /* Set up an empty portMap for new socket to port mapping information.
    */
-  map = oldPortMap;
-  oldPortMap = portMap;
-  portMap = map;
-  GSIMapCleanMap(portMap);	// Clean without freeing memory
+  map = loop->oldPortMap;
+  loop->oldPortMap = loop->portMap;
+  loop->portMap = map;
+  GSIMapCleanMap(loop->portMap);	// Clean without freeing memory
 
   /* Grab the lock here in case we need to signal events for ET_TRIGGER
    */
   GS_MUTEX_LOCK(events->lock);
-  for (contextIndex = 0; contextIndex < 2; contextIndex++)
+  i = GSIArrayCount(table);
+  while (i-- > 0)
     {
-      GSRunLoopCtxt	*ctxt = ctxts[contextIndex];
-      GSIArray		table;
+      GSRunLoopWatcher	*info;
 
-      if (nil == ctxt)
+      info = GSIArrayItemAtIndex(table, i).obj;
+      if (info->_invalidated || 0 == info->modeMask)
 	{
-	  break;
+	  GSIArrayRemoveItemAtIndex(table, i);
 	}
-
-      table = ctxt->watchers;
-      i = GSIArrayCount(table);
-      while (i-- > 0)
+      else if ((info->modeMask & bits) != 0)
 	{
-	  GSRunLoopWatcher	*info;
+	  BOOL		signalled;
+	  GSIMapTable	map;
+	  GSIMapKey		key;
+	  int		fd;
 
-	  info = GSIArrayItemAtIndex(table, i).obj;
-	  if (info->_invalidated)
-	    {
-	      GSIArrayRemoveItemAtIndex(table, i);
-	    }
-	  else
-	    {
-	      BOOL		signalled;
-	      GSIMapTable	map;
-	      GSIMapKey		key;
-	      int		fd;
-
-	      map = &events->signalled[info->type];
-	      key.ptr = info->data;
+	  map = &events->signalled[info->type];
+	  key.ptr = info->data;
 	
-	      /* If this event has already been signalled we can poll
-	       * with no timeout and do not need to signal it again.
-	       */
-	      signalled = (GSIMapNodeForKey(map, key) ? YES : NO);
-	      if (signalled)
-		{
-		  immediate = YES;
-		}
+	  /* If this event has already been signalled we can poll
+	   * with no timeout and do not need to signal it again.
+	   */
+	  signalled = (GSIMapNodeForKey(map, key) ? YES : NO);
+	  if (signalled)
+	    {
+	      immediate = YES;
+	    }
 
-	      fd = (int)key.nsi;
+	  fd = (int)key.nsi;
 
-	      switch (info->type)
-		{
-		  case ET_EDESC: 
-		    setPollfd(fd, POLLPRI, &ss);
-		    if (debug) NSLog(@"listening for EDESC %d", fd);
-		    break;
+	  switch (info->type)
+	    {
+	      case ET_EDESC: 
+		setPollfd(fd, POLLPRI, &loop->ss);
+		if (debug) NSLog(@"listening for EDESC %d", fd);
+		break;
 
-		  case ET_RDESC: 
-		    setPollfd(fd, POLLIN, &ss);
-		    /* Remove this descriptor from the old port map in case
-		     * it used to be used for one of the sockets of a port.
-		     */
-		    GSIMapRemoveKey(oldPortMap, key);
-		    if (debug) NSLog(@"listening for RDESC %d", fd);
-		    break;
+	      case ET_RDESC: 
+		setPollfd(fd, POLLIN, &loop->ss);
+		/* Remove this descriptor from the old port map in case
+		 * it used to be used for one of the sockets of a port.
+		 */
+		GSIMapRemoveKey(loop->oldPortMap, key);
+		if (debug) NSLog(@"listening for RDESC %d", fd);
+		break;
 
-		  case ET_WDESC: 
-		    setPollfd(fd, POLLOUT, &ss);
-		    if (debug) NSLog(@"listening for WDESC %d", fd);
-		    break;
+	      case ET_WDESC: 
+		setPollfd(fd, POLLOUT, &loop->ss);
+		if (debug) NSLog(@"listening for WDESC %d", fd);
+		break;
 
-		  case ET_TRIGGER:
-		    break;
+	      case ET_TRIGGER:
+		break;
 
-		  case ET_RPORT: 
-		    addPort(info->receiver, portMap, oldPortMap, &ss, debug);
-		    break;
-		}
+	      case ET_RPORT: 
+		addPort(info->receiver, loop->portMap, loop->oldPortMap, &loop->ss, debug);
+		break;
 	    }
 	}
     }
@@ -1078,14 +1003,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
   /* If there are socket->port mappings which used to exist but do not
    * any more, we must stop watching for those sockets being readable.
    */
-  while (oldPortMap->nodeCount > 0)
+  while (loop->oldPortMap->nodeCount > 0)
     {
-      GSIMapNode	node = GSIMapFirstNode(oldPortMap);
+      GSIMapNode	node = GSIMapFirstNode(loop->oldPortMap);
       int		fd = (int)node->key.nsi;
       void		*p = node->value.ptr;
 
-      GSIMapRemoveKey(oldPortMap, node->key);
-      clrPollfd(fd, POLLIN, &ss);
+      GSIMapRemoveKey(loop->oldPortMap, node->key);
+      clrPollfd(fd, POLLIN, &loop->ss);
       if (debug) NSLog(@"socket %d cleared to %p.", fd, p);
     }
 
@@ -1109,14 +1034,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
       NSMutableString	*m = [NSMutableString new];
       unsigned		i;
 
-      for (i = 0; i < ss.count; i++)
+      for (i = 0; i < loop->ss.count; i++)
 	{
 	  if (i > 0)
 	    {
 	      [m appendString: @","];
 	    }
 	  [m appendFormat: @"%d:%x",
-	    ss.pollfds[i].fd, (unsigned)ss.pollfds[i].events];
+	    loop->ss.pollfds[i].fd, (unsigned)loop->ss.pollfds[i].events];
 	}
       NSLog(@"-pollUntil: listens for %@.", m);
       RELEASE(m);
@@ -1158,14 +1083,14 @@ NSLog(@"tasks pending: %d", GSPrivateCheckTasks());
 NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 }
 
-  poll_return = poll(ss.pollfds, ss.count, milliseconds);
+  poll_return = poll(loop->ss.pollfds, loop->ss.count, milliseconds);
   loop->isWaiting = NO;
 #if 0
 {
   unsigned int i;
-  fprintf(stderr, "ret %d %d:", poll_return, ss.count);
-  for (i = 0; i < ss.count; i++)
-    fprintf(stderr, " %d,%x", ss.pollfds[i].fd, ss.pollfds[i].revents);
+  fprintf(stderr, "ret %d %d:", poll_return, loop->ss.count);
+  for (i = 0; i < loop->ss.count; i++)
+    fprintf(stderr, " %d,%x", loop->ss.pollfds[i].fd, loop->ss.pollfds[i].revents);
   fprintf(stderr, "\n");
 }
 #endif
@@ -1203,11 +1128,11 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
   if (poll_return > 0)
     {
       GS_MUTEX_LOCK(events->lock);
-      for (i = 0; i < ss.count; i++)
+      for (i = 0; i < loop->ss.count; i++)
 	{
-	  short	want = ss.pollfds[i].events;
-	  short	found = ss.pollfds[i].revents;
-	  int	fd = ss.pollfds[i].fd;
+	  short	want = loop->ss.pollfds[i].events;
+	  short	found = loop->ss.pollfds[i].revents;
+	  int	fd = loop->ss.pollfds[i].fd;
 	  void	*handle = (void*)(intptr_t)fd;
 
 	  if (found != 0)
@@ -1253,7 +1178,7 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 		      GSIMapKey		key;
 
 		      key.nsi = fd;
-		      node = GSIMapNodeForKey(portMap, key);
+		      node = GSIMapNodeForKey(loop->portMap, key);
 		      if (node)
 			{
 			  /* A socket descriptor was mapped to be a port event
@@ -1274,6 +1199,7 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
     }
 #endif
 #endif	/* _WIN32 */
+}
 
   /* FOR ASAP notification we notify after the poll, and the -firedReady
    * method will also notify after each signalled event fires.
