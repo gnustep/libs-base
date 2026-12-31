@@ -95,7 +95,7 @@ static RunLoopEventType typeForStream(NSStream *aStream)
   return ET_HANDLE;
 #else
   if ([aStream isKindOfClass: [NSOutputStream class]] == NO
-    && status != NSStreamStatusOpening)
+    && [aStream streamStatus] != NSStreamStatusOpening)
     {
       return ET_RDESC;
     }
