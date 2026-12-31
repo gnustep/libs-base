@@ -922,8 +922,7 @@ again:
     self, aLoop, aMode);
   [aLoop removeEvent: (void*)(uintptr_t)PORT(self)->rEvent
 		type: ET_HANDLE
-	     forMode: aMode
-		 all: NO];
+	     forMode: aMode];
 }
 
 /*
@@ -1107,12 +1106,10 @@ again:
             M_LOCK(this->lock);
             [loop removeEvent: (void*)(uintptr_t)this->wEvent
                          type: ET_HANDLE
-                      forMode: NSConnectionReplyMode
-                          all: NO];
+                      forMode: NSConnectionReplyMode];
             [loop removeEvent: (void*)(uintptr_t)this->wEvent
                          type: ET_HANDLE
-                      forMode: NSDefaultRunLoopMode
-                          all: NO];
+                      forMode: NSDefaultRunLoopMode];
             M_UNLOCK(this->lock);
             [localException raise];
           NS_ENDHANDLER
@@ -1121,12 +1118,10 @@ again:
 
       [loop removeEvent: (void*)(uintptr_t)this->wEvent
 		   type: ET_HANDLE
-		forMode: NSConnectionReplyMode
-		    all: NO];
+		forMode: NSConnectionReplyMode];
       [loop removeEvent: (void*)(uintptr_t)this->wEvent
 		   type: ET_HANDLE
-		forMode: NSDefaultRunLoopMode
-		    all: NO];
+		forMode: NSDefaultRunLoopMode];
 
       if ([this->wMsgs indexOfObjectIdenticalTo: h] == NSNotFound)
 	{
