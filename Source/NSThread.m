@@ -2119,24 +2119,24 @@ GSRunLoopForThread(NSThread *aThread)
   if (nil == loop)
     {
       static gs_mutex_t	loopLock = GS_MUTEX_INIT_STATIC;
-      NSThread		*t = GSCurrentThread();
       NSRunLoop		*newLoop = [[NSRunLoop alloc] _init];
-      GSRLInternal	*li = [newLoop _internal];
+      GSRLInternal	*li;
 
-      li->currentThread = aThread;
       GS_MUTEX_LOCK(loopLock);
       if (aThread->_runLoop == nil)
 	{
 	  aThread->_runLoop = newLoop;
 	  newLoop = nil;
 	}
+      loop = aThread->_runLoop;
+      li = [loop _internal];
+      li->currentThread = aThread;
       GS_MUTEX_UNLOCK(loopLock);
       IF_NO_GC(if (newLoop) [newLoop release];)
-      loop = aThread->_runLoop;
 
       /* If this is the main thread, set up a housekeeping timer.
        */
-      if (nil != loop && [t isMainThread] == YES)
+      if (nil != loop && [aThread isMainThread])
         {
           NSAutoreleasePool		*arp = [NSAutoreleasePool new];
           NSNotificationCenter	        *ctr;
