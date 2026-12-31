@@ -343,7 +343,7 @@ foundIgnorableWhitespace: (NSString *)string
       else
         {
           ASSIGN(plist, [NSNumber numberWithUnsignedLongLong:
-            (unsigned long long)[value longLongValue]]);
+            strtoull([value cString], NULL, 10)]);
         }
     }
   else if ([elementName isEqualToString: @"real"])
@@ -3297,7 +3297,7 @@ NSAssert(pos + 4 < _length, NSInvalidArgumentException);
       unsigned		i;
       unsigned char	buffer[16];
 
-      if (len > sizeof(unsigned long long))
+      if (len > sizeof(buffer) || (len > sizeof(unsigned long long) && len < 16))
         {
           [NSException raise: NSInvalidArgumentException
                       format: @"Stored number too long (%d bytes) in property list", len];
@@ -3306,9 +3306,24 @@ NSAssert(pos + 4 < _length, NSInvalidArgumentException);
       [data getBytes: buffer range: NSMakeRange(counter, len)];
       for (i = 0; i < len; i++)
         {
+	  /* A sixteen byte integer holds an unsigned value which doesn't
+	   * fit in a signed eight byte one; we can't handle anything larger.
+	   */
+	  if (len - i > sizeof(unsigned long long) && buffer[i] != 0)
+	    {
+	      [NSException raise: NSInvalidArgumentException
+			  format: @"Stored number too large in property list"];
+	    }
 	  num = (num << 8) + buffer[i];
 	}
-      result = [NSNumber numberWithLongLong: (long long)num];
+      if (len > sizeof(unsigned long long) && num > LLONG_MAX)
+	{
+	  result = [NSNumber numberWithUnsignedLongLong: num];
+	}
+      else
+	{
+	  result = [NSNumber numberWithLongLong: (long long)num];
+	}
     }
   else if (next == 0x22)
     {
@@ -4173,6 +4188,19 @@ isEqualFunc(const void *item1, const void *item2,
 	      [dest appendBytes: &code length: 1];
 	      ival = NSSwapHostIntToBig([number unsignedIntValue]);
 	      [dest appendBytes: &ival length: 4];
+	    }
+	  else if (val > LLONG_MAX && strchr("LQ", *type) != 0)
+	    {
+	      unsigned long long lval[2];
+
+	      /* Eight byte integers are read as signed, so (as on OSX) a
+	       * large unsigned value is stored in sixteen bytes.
+	       */
+	      code = 0x14;
+	      [dest appendBytes: &code length: 1];
+	      lval[0] = 0;
+	      lval[1] = NSSwapHostLongLongToBig(val);
+	      [dest appendBytes: lval length: 16];
 	    }
 	  else
 	    {

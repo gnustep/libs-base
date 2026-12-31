@@ -80,6 +80,36 @@ int main()
 
   END_SET("anything else is nil")
 
+  START_SET("integers above LLONG_MAX are kept")
+  NSPropertyListFormat	formats[] = {
+    NSPropertyListBinaryFormat_v1_0,
+    NSPropertyListXMLFormat_v1_0,
+    NSPropertyListGNUstepFormat
+  };
+  const char		*names[] = {"binary", "XML", "GNUstep"};
+  NSArray		*numbers;
+  unsigned		i;
+
+  numbers = [NSArray arrayWithObjects:
+    [NSNumber numberWithLongLong: -1],
+    [NSNumber numberWithLongLong: LLONG_MIN],
+    [NSNumber numberWithLongLong: LLONG_MAX],
+    [NSNumber numberWithUnsignedLongLong: 9223372036854775808ULL],
+    [NSNumber numberWithUnsignedLongLong: ULLONG_MAX],
+    nil];
+  for (i = 0; i < sizeof(formats) / sizeof(*formats); i++)
+    {
+      NSData	*data;
+
+      data = [NSPropertyListSerialization dataWithPropertyList: numbers
+	format: formats[i] options: 0 error: NULL];
+      PASS_EQUAL([NSPropertyListSerialization propertyListWithData: data
+	options: 0 format: NULL error: NULL], numbers,
+	"%s format", names[i])
+    }
+
+  END_SET("integers above LLONG_MAX are kept")
+
   LEAVE_POOL
   return 0;
 }
