@@ -354,12 +354,10 @@ static Class	runLoopClass;
 {
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_WDESC
-	 forMode: NSConnectionReplyMode
-	     all: NO];
+	 forMode: NSConnectionReplyMode];
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_WDESC
-	 forMode: NSDefaultRunLoopMode
-	     all: NO];
+	 forMode: NSDefaultRunLoopMode];
 }
 
 - (BOOL) connectToPort: (NSMessagePort*)aPort beforeDate: (NSDate*)when
@@ -502,12 +500,16 @@ static Class	runLoopClass;
 	  l = [runLoopClass currentRunLoop];
 	  [l removeEvent: (void*)(uintptr_t)desc
 		    type: ET_RDESC
-		 forMode: nil
-		     all: YES];
+		 forMode: NSDefaultRunLoopMode];
+	  [l removeEvent: (void*)(uintptr_t)desc
+		    type: ET_RDESC
+		 forMode: NSConnectionReplyMode];
 	  [l removeEvent: (void*)(uintptr_t)desc
 		    type: ET_WDESC
-		 forMode: nil
-		     all: YES];
+		 forMode: NSDefaultRunLoopMode];
+	  [l removeEvent: (void*)(uintptr_t)desc
+		    type: ET_WDESC
+		 forMode: NSConnectionReplyMode];
 	  NSDebugMLLog(@"NSMessagePort",
 	    @"invalidated 0x%"PRIxPTR, (NSUInteger)self);
 	  [[self recvPort] removeHandle: self];
@@ -548,8 +550,7 @@ static Class	runLoopClass;
 
       [l removeEvent: data
 		type: ET_WDESC
-	     forMode: mode
-		 all: YES];
+	     forMode: mode];
       return;
     }
 

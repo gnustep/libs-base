@@ -880,7 +880,6 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 - (void) removeEvent: (void*)data
                 type: (RunLoopEventType)type
              forMode: (NSString*)mode
-		 all: (BOOL)removeAll
 {
   if (mode == nil)
     {
@@ -893,6 +892,14 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
   [self _removeWatcher: data type: type forMode: mode];
   NSDebugMLLog(@"NSRunLoop", @"remove event %p type %@ in %@",
     data, [NSRunLoop nameOfEventType: type], mode);
+}
+
+- (void) removeEvent: (void*)data
+                type: (RunLoopEventType)type
+             forMode: (NSString*)mode
+		 all: (BOOL)removeAll
+{
+  [self removeEvent: data type: type forMode: mode];
 }
 
 - (void) stop
@@ -2113,7 +2120,7 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 - (void) removePort: (NSPort*)port
             forMode: (NSString*)mode
 {
-  [self removeEvent: (void*)port type: ET_RPORT forMode: mode all: NO];
+  [self removeEvent: (void*)port type: ET_RPORT forMode: mode];
 }
 
 @end

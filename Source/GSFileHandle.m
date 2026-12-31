@@ -2100,16 +2100,14 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 	{
 	  [l removeEvent: (void*)(uintptr_t)descriptor
 		    type: ET_RDESC
-		 forMode: [modes objectAtIndex: i]
-		     all: YES];
+		 forMode: [modes objectAtIndex: i]];
         }
     }
   else
     {
       [l removeEvent: (void*)(uintptr_t)descriptor
 		type: ET_RDESC
-	     forMode: NSDefaultRunLoopMode
-		 all: YES];
+	     forMode: NSDefaultRunLoopMode];
     }
 }
 
@@ -2140,16 +2138,14 @@ NSString * const GSSOCKSRecvAddr = @"GSSOCKSRecvAddr";
 	{
 	  [l removeEvent: (void*)(uintptr_t)descriptor
 		    type: ET_WDESC
-		 forMode: [modes objectAtIndex: i]
-		     all: YES];
+		 forMode: [modes objectAtIndex: i]];
         }
     }
   else
     {
       [l removeEvent: (void*)(uintptr_t)descriptor
 		type: ET_WDESC
-	     forMode: NSDefaultRunLoopMode
-		 all: YES];
+	     forMode: NSDefaultRunLoopMode];
     }
 }
 

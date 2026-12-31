@@ -2029,16 +2029,14 @@ isConsole(int descriptor)
 	{
 	  [l removeEvent: e
 		    type: t
-		 forMode: [modes objectAtIndex: i]
-		     all: YES];
+		 forMode: [modes objectAtIndex: i]];
         }
     }
   else
     {
       [l removeEvent: e
 	        type: t
-	     forMode: NSDefaultRunLoopMode
-                 all: YES];
+	     forMode: NSDefaultRunLoopMode];
     }
 }
 
@@ -2086,16 +2084,14 @@ isConsole(int descriptor)
 	{
           [l removeEvent: e
 	            type: t
-	         forMode: [modes objectAtIndex: i]
-                     all: YES];
+	         forMode: [modes objectAtIndex: i]];
         }
     }
   else
     {
       [l removeEvent: e
                 type: t
-	     forMode: NSDefaultRunLoopMode
-                 all: YES];
+	     forMode: NSDefaultRunLoopMode];
     }
 }
 

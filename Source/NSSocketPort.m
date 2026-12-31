@@ -578,30 +578,24 @@ static Class	runLoopClass;
 #if	defined(_WIN32)
   [l removeEvent: (void*)(uintptr_t)event
 	    type: ET_HANDLE
-	 forMode: NSConnectionReplyMode
-	     all: NO];
+	 forMode: NSConnectionReplyMode];
   [l removeEvent: (void*)(uintptr_t)event
 	    type: ET_HANDLE
-	 forMode: NSDefaultRunLoopMode
-	     all: NO];
+	 forMode: NSDefaultRunLoopMode];
   inReplyMode = NO;
 #else
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_WDESC
-	 forMode: NSConnectionReplyMode
-	     all: NO];
+	 forMode: NSConnectionReplyMode];
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_EDESC
-	 forMode: NSConnectionReplyMode
-	     all: NO];
+	 forMode: NSConnectionReplyMode];
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_WDESC
-	 forMode: NSDefaultRunLoopMode
-	     all: NO];
+	 forMode: NSDefaultRunLoopMode];
   [l removeEvent: (void*)(uintptr_t)desc
 	    type: ET_EDESC
-	 forMode: NSDefaultRunLoopMode
-	     all: NO];
+	 forMode: NSDefaultRunLoopMode];
 #endif
 }
 

@@ -123,14 +123,9 @@ typeForStream(NSStream *aStream)
   void			*event = [aStream _loopID];
 
   NSDebugMLLog(@"NSStream", @"%@ %@, %@ (type %d)", self, aStream, mode, type);
-  /* We may have added the stream more than once (eg if the stream -open
-   * method was called more than once, so we need to remove all event
-   * registrations.
-   */
   [self removeEvent: event
 	       type: type
-	    forMode: mode
-		all: YES];
+	    forMode: mode];
 }
 @end
 

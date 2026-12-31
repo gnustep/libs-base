@@ -215,7 +215,7 @@ typedef	enum {
  * of the specified type which are associted with the event handle data and
  * it operates in the specified run loop modes.<br />
  * The watcher is not retained, but remains in place until a corresponding
- * call to -removeEvent:type:forMode:all: is made.  If is the watchers
+ * call to -removeEvent:type:forMode: is made.  If is the watchers
  * responsibility to ensure that it is removed from the run loop safely.
  */
 - (void) addEvent: (void*)data
@@ -237,15 +237,20 @@ typedef	enum {
 - (BOOL) isWaiting;
 
 /** Removes a watcher from the receiver ... the watcher must have been 
- * previously added using -addEvent:type:watcher:forMode:<br />
- * This method mirrors exactly one addition of a watcher unless removeAll
- * is YES, in which case it removes all additions of watchers matching the
- * other paramters.
+ * previously added using -addEvent:type:watcher:forMode: or the method
+ * will do nothing.
  */
 - (void) removeEvent: (void*)data
-	        type: (RunLoopEventType)type
-	     forMode: (NSString*)mode
-		 all: (BOOL)removeAll;
+                type: (RunLoopEventType)type
+             forMode: (NSString*)mode;
+
+/* Deprecated: removeAll is ignored; a single removal removes the event
+ * from the mode.
+ */
+- (void) removeEvent: (void*)data
+                type: (RunLoopEventType)type
+             forMode: (NSString*)mode
+                 all: (BOOL)removeAll;
 
 /** Tells a repeating loop (-run or -runUntilDate:) to stop after the
  * current iteration completes.
