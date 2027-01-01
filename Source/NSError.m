@@ -168,6 +168,11 @@
     }
 }
 
+- (NSUInteger) hash
+{
+  return [[self domain] hash] ^ (NSUInteger)[self code];
+}
+
 - (id) init
 {
   return [self initWithDomain: nil code: 0 userInfo: nil];
@@ -212,6 +217,30 @@
       ASSIGN(_userInfo, aDictionary);
     }
   return self;
+}
+
+- (BOOL) isEqual: (id)other
+{
+  NSDictionary	*mine;
+  NSDictionary	*theirs;
+
+  if (other == self)
+    {
+      return YES;
+    }
+  if (NO == [other isKindOfClass: [NSError class]]
+    || [self code] != [(NSError*)other code]
+    || NO == [[self domain] isEqualToString: [(NSError*)other domain]])
+    {
+      return NO;
+    }
+  mine = [self userInfo];
+  theirs = [(NSError*)other userInfo];
+
+  /* A nil userInfo is the same as an empty one.
+   */
+  return (mine == theirs || ([mine count] == 0 && [theirs count] == 0)
+    || [mine isEqualToDictionary: theirs]) ? YES : NO;
 }
 
 - (NSString *) localizedDescription
