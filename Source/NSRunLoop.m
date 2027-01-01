@@ -957,7 +957,10 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
 	}
       GS_MUTEX_UNLOCK(myvars->threadLock);
 
-      while (count-- > 0)
+      /* NB. must fire performers in the order in which they were
+       * scheduled, because code may depend on that ordering.
+       */
+      for (index = 0; index < count; index++)
 	{
 	  [candidates[count] fire];
 	  RELEASE(candidates[count]);
