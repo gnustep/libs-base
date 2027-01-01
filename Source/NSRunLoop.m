@@ -521,6 +521,7 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
   item->modeMask |= modeBit;
   watchers = myvars->watchers;
   GSIArrayAddItem(watchers, (GSIArrayItem)((id)item));
+  [context resetWatcher: item->data type: item->type];
   i = GSIArrayCount(watchers);
   if (i % 1000 == 0 && i > myvars->maxWatchers)
     {
@@ -709,29 +710,35 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
       GSIArray	watchers = myvars->watchers;
       unsigned	i = GSIArrayCount(watchers);
       BOOL	found = NO;
+      BOOL	stillWatched = NO;
 
       while (i-- > 0)
 	{
 	  GSRunLoopWatcher	*info;
 
 	  info = GSIArrayItemAtIndex(watchers, i).obj;
-	  if ((info->modeMask & modeBit) != 0
-	    && info->type == type && info->data == data)
+	  if (info->type == type && info->data == data)
 	    {
-	      info->modeMask &= ~modeBit;
-	      if (0 == info->modeMask)
+	      if ((info->modeMask & modeBit) != 0)
 		{
-		  info->_invalidated = YES;
-		  GSIArrayRemoveItemAtIndex(watchers, i);
+		  info->modeMask &= ~modeBit;
+		  if (0 == info->modeMask)
+		    {
+		      info->_invalidated = YES;
+		      GSIArrayRemoveItemAtIndex(watchers, i);
+		    }
+		  found = YES;
 		}
-	      found = YES;
+	      if (NO == info->_invalidated && info->modeMask != 0)
+		{
+		  stillWatched = YES;
+		}
 	    }
 	}
-      if (found)
+      if (found && NO == stillWatched)
 	{
 	  /* Perform any cleanup of file descriptor monitoring by clearing
-	   * the descriptor in the loop.  If an active mode still needs the
-	   * descriptor it will set it next time it polls.
+	   * the descriptor in the loop only when no modes watch it anymore.
 	   */
 	  [context clearWatcher: data type: type];
 	}
@@ -817,6 +824,7 @@ runRestore(GSRLInternal *loop, GSRunLoopCtxt *context)
     {
       /* Add mode bit if not already present; ignore duplicate additions. */
       existing->modeMask |= modeBit;
+      [context resetWatcher: data type: type];
     }
   else
     {
@@ -1180,7 +1188,15 @@ CFRunLoopCopyCurrentMode(CFRunLoopRef loop)
       if (myvars->handleMap) DESTROY(myvars->handleMap);
       if (myvars->winMsgMap) DESTROY(myvars->winMsgMap);
 #else
-#ifdef  HAVE_POLL_F
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+      if (myvars->ss.epfd >= 0) close(myvars->ss.epfd);
+      if (myvars->ss.events) NSZoneFree(NSDefaultMallocZone(), myvars->ss.events);
+      if (myvars->ss.registered) NSZoneFree(NSDefaultMallocZone(), myvars->ss.registered);
+      if (myvars->ss.desired) NSZoneFree(NSDefaultMallocZone(), myvars->ss.desired);
+      if (myvars->ss.dirtyFds) NSZoneFree(NSDefaultMallocZone(), myvars->ss.dirtyFds);
+      if (myvars->ss.inDirty) NSZoneFree(NSDefaultMallocZone(), myvars->ss.inDirty);
+      if (myvars->ss.epermFds) NSZoneFree(NSDefaultMallocZone(), myvars->ss.epermFds);
+#elif defined(HAVE_POLL_F)
       if (myvars->ss.pollfds) NSZoneFree(NSDefaultMallocZone(), myvars->ss.pollfds);
       if (myvars->ss.index) NSZoneFree(NSDefaultMallocZone(), myvars->ss.index);
 #endif
@@ -1920,6 +1936,16 @@ firstMatchingTimer(GSRLInternal *loop, uint64_t bits)
 	[myvars->contexts[0] watcherCallbacks], 0);
       myvars->winMsgMap = NSCreateMapTable(NSIntegerMapKeyCallBacks,
 	[myvars->contexts[0] watcherCallbacks], 0);
+#else
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+      myvars->ss.epfd = epoll_create1(EPOLL_CLOEXEC);
+      if (myvars->ss.epfd < 0)
+	{
+	  DESTROY(self);
+	  [NSException raise: NSInternalInconsistencyException
+	    format: @"Failed to create epoll descriptor - %@", [NSError _last]];
+	}
+#endif
 #endif
 
     }

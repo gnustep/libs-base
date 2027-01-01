@@ -2794,6 +2794,19 @@ if test $ac_cv_header_poll_h = yes; then
 fi
 
 #--------------------------------------------------------------------
+# If we have epoll we may use it instead of poll
+#--------------------------------------------------------------------
+
+AC_ARG_ENABLE(epoll,
+  [AS_HELP_STRING([--enable-epoll],
+  [Enables the use of epoll for run loop polling on systems which support it. This should be more efficient for programs which use huge numbers of file descriptors])],,
+  enable_epoll=no)
+if test $enable_epoll = yes ; then
+AC_CHECK_HEADERS([sys/epoll.h])
+AC_CHECK_FUNCS([epoll_create1 epoll_wait])
+fi
+
+#--------------------------------------------------------------------
 # This function needed by StdioStream.m
 #--------------------------------------------------------------------
 AC_CHECK_FUNCS(vsprintf vasprintf snprintf vsnprintf)

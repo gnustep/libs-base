@@ -136,99 +136,658 @@ GSPrivateEventSignal(GSRLEvents *events,
   return added;
 }
 
-#ifdef  HAVE_POLL_F
-static void clrPollfd(int fd, int event, struct pollInfo *poll)
-{
-  int		index;
-  struct pollfd *pollfds = poll->pollfds;
+#if !defined(_WIN32)
 
-  if (fd < 0 || event <= 0)
+/* Abstract event mask bits shared between epoll and poll setup/dispatch */
+#define GS_EV_READ	0x01
+#define GS_EV_WRITE	0x02
+#define GS_EV_EXCEPT	0x04
+
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+
+static void
+epollEnsureFdCapacity(GSRLInternal *loop, int fd)
+{
+  if (fd >= (int)loop->ss.fdLimit)
+    {
+      unsigned	oldLimit = loop->ss.fdLimit;
+      unsigned	newLimit = (fd + 64) & ~63U;
+      size_t	bytes = newLimit * sizeof(int);
+
+      if (0 == oldLimit)
+	{
+	  loop->ss.registered = NSZoneMalloc(NSDefaultMallocZone(), bytes);
+	  loop->ss.desired = NSZoneMalloc(NSDefaultMallocZone(), bytes);
+	  loop->ss.inDirty = NSZoneMalloc(NSDefaultMallocZone(), newLimit);
+	}
+      else
+	{
+	  loop->ss.registered = NSZoneRealloc(NSDefaultMallocZone(),
+	    loop->ss.registered, bytes);
+	  loop->ss.desired = NSZoneRealloc(NSDefaultMallocZone(),
+	    loop->ss.desired, bytes);
+	  loop->ss.inDirty = NSZoneRealloc(NSDefaultMallocZone(),
+	    loop->ss.inDirty, newLimit);
+	}
+      memset(loop->ss.registered + oldLimit, 0,
+	(newLimit - oldLimit) * sizeof(int));
+      memset(loop->ss.desired + oldLimit, 0,
+	(newLimit - oldLimit) * sizeof(int));
+      memset(loop->ss.inDirty + oldLimit, 0, newLimit - oldLimit);
+      loop->ss.fdLimit = newLimit;
+    }
+}
+
+static void
+epollTrackDirtyFd(GSRLInternal *loop, int fd)
+{
+  if (0 == loop->ss.inDirty[fd])
+    {
+      if (loop->ss.dirtyCount >= loop->ss.dirtyCap)
+	{
+	  loop->ss.dirtyCap += 64;
+	  if (NULL == loop->ss.dirtyFds)
+	    {
+	      loop->ss.dirtyFds = NSZoneMalloc(NSDefaultMallocZone(),
+		loop->ss.dirtyCap * sizeof(int));
+	    }
+	  else
+	    {
+	      loop->ss.dirtyFds = NSZoneRealloc(NSDefaultMallocZone(),
+		loop->ss.dirtyFds, loop->ss.dirtyCap * sizeof(int));
+	    }
+	}
+      loop->ss.inDirty[fd] = 1;
+      loop->ss.dirtyFds[loop->ss.dirtyCount++] = fd;
+    }
+}
+
+static void
+backendSetFd(GSRLInternal *loop, int fd, int evMask)
+{
+  if (fd < 0 || evMask <= 0)
     {
       return;
     }
-  if (fd >= poll->limit)
+  epollEnsureFdCapacity(loop, fd);
+  epollTrackDirtyFd(loop, fd);
+  loop->ss.desired[fd] |= evMask;
+}
+
+static void
+backendClrFd(GSRLInternal *loop, int fd, int evMask)
+{
+  if (fd < 0 || evMask <= 0 || fd >= (int)loop->ss.fdLimit)
     {
-      return;	// No index for descriptor, so no clear necessary.
+      return;
     }
-  index = poll->index[fd];
+  loop->ss.desired[fd] &= ~evMask;
+}
+
+static void
+backendInvalidateFd(GSRLInternal *loop, int fd)
+{
+  if (fd >= 0 && fd < (int)loop->ss.fdLimit)
+    {
+      /* Force epollSync() to re-verify this fd with the kernel. */
+      loop->ss.registered[fd] = -1;
+      epollTrackDirtyFd(loop, fd);
+    }
+}
+
+static void
+backendResetCycle(GSRLInternal *loop)
+{
+  unsigned	i;
+
+  /* Clear desired masks for all previously registered fds so inactive
+   * modes are automatically removed during epollSync().
+   */
+  for (i = 0; i < loop->ss.dirtyCount; i++)
+    {
+      int	fd = loop->ss.dirtyFds[i];
+      loop->ss.desired[fd] = 0;
+    }
+  loop->ss.epermCount = 0;
+}
+
+static uint32_t
+toEpollEvents(int mask)
+{
+  uint32_t	ev = 0;
+
+  if (mask & GS_EV_READ)	ev |= EPOLLIN;
+  if (mask & GS_EV_WRITE)	ev |= EPOLLOUT;
+  if (mask & GS_EV_EXCEPT)	ev |= EPOLLPRI;
+  return ev;
+}
+
+static void
+epollSync(GSRLInternal *loop)
+{
+  unsigned	i = 0;
+
+  while (i < loop->ss.dirtyCount)
+    {
+      int	fd = loop->ss.dirtyFds[i];
+      int	want = loop->ss.desired[fd];
+      int	have = loop->ss.registered[fd];
+
+      if (want != have)
+	{
+	  struct epoll_event	ee;
+
+	  memset(&ee, 0, sizeof(ee));
+	  ee.data.fd = fd;
+	  ee.events = toEpollEvents(want);
+
+	  if (0 == want)
+	    {
+	      if (epoll_ctl(loop->ss.epfd, EPOLL_CTL_DEL, fd, NULL) < 0
+		&& errno != EBADF && errno != ENOENT)
+		{
+		  NSLog(@"epoll_ctl(DEL, %d) failed: %@", fd, [NSError _last]);
+		}
+	    }
+	  else if (have <= 0)
+	    {
+	      if (have < 0)
+		{
+		  epoll_ctl(loop->ss.epfd, EPOLL_CTL_DEL, fd, NULL);
+		}
+	      if (epoll_ctl(loop->ss.epfd, EPOLL_CTL_ADD, fd, &ee) < 0)
+		{
+		  if (EPERM == errno)
+		    {
+		      /* Regular files / /dev/null cannot be added to epoll;
+		       * record them so they are signalled immediately as ready.
+		       */
+		      loop->ss.epermFds[loop->ss.epermCount++] = fd;
+		    }
+		  else if (EEXIST == errno)
+		    {
+		      /* Already in epfd from an earlier registration; update mask. */
+		      epoll_ctl(loop->ss.epfd, EPOLL_CTL_MOD, fd, &ee);
+		      goto done_sync;
+		    }
+		  else
+		    {
+		      NSLog(@"epoll_ctl(ADD, %d) failed: %@", fd, [NSError _last]);
+		    }
+		  want = 0;
+		}
+	    }
+	  else
+	    {
+	      if (epoll_ctl(loop->ss.epfd, EPOLL_CTL_MOD, fd, &ee) < 0)
+		{
+		  if (ENOENT == errno)
+		    {
+		      epoll_ctl(loop->ss.epfd, EPOLL_CTL_ADD, fd, &ee);
+		    }
+		  else
+		    {
+		      NSLog(@"epoll_ctl(MOD, %d) failed: %@", fd, [NSError _last]);
+		    }
+		}
+	    }
+done_sync:
+	  loop->ss.registered[fd] = want;
+	}
+
+      if (0 == want)
+	{
+	  loop->ss.inDirty[fd] = 0;
+	  loop->ss.dirtyFds[i] = loop->ss.dirtyFds[--loop->ss.dirtyCount];
+	}
+      else
+	{
+	  i++;
+	}
+    }
+}
+
+static int
+epollPoll(GSRLInternal *loop, int milliseconds, BOOL debug)
+{
+  int	ret;
+
+  if (loop->ss.dirtyCount > loop->ss.eventsCap)
+    {
+      loop->ss.eventsCap = (loop->ss.dirtyCount + 63) & ~63U;
+      loop->ss.events = NSZoneRealloc(NSDefaultMallocZone(),
+	loop->ss.events, loop->ss.eventsCap * sizeof(struct epoll_event));
+      loop->ss.epermFds = NSZoneRealloc(NSDefaultMallocZone(),
+	loop->ss.epermFds, loop->ss.eventsCap * sizeof(int));
+    }
+
+  epollSync(loop);
+  if (0 == loop->ss.eventsCap)
+    {
+      loop->ss.eventsCap = 64;
+      loop->ss.events = NSZoneMalloc(NSDefaultMallocZone(),
+	loop->ss.eventsCap * sizeof(struct epoll_event));
+      loop->ss.epermFds = NSZoneMalloc(NSDefaultMallocZone(),
+	loop->ss.eventsCap * sizeof(int));
+    }
+
+  if (loop->ss.epermCount > 0)
+    {
+      /* Non-epollable descriptors (e.g. regular files) are always ready;
+       * poll with zero timeout to collect any epoll events too.
+       */
+      milliseconds = 0;
+    }
+
+  ret = epoll_wait(loop->ss.epfd, loop->ss.events,
+    (int)loop->ss.eventsCap, milliseconds);
+  if (debug)
+    {
+      NSLog(@"epoll_wait returned %d", ret);
+    }
+  if (ret >= 0 && loop->ss.epermCount > 0)
+    {
+      ret += (int)loop->ss.epermCount;
+    }
+  return ret;
+}
+
+#elif defined(HAVE_POLL_F)
+
+static void
+backendClrFd(GSRLInternal *loop, int fd, int evMask)
+{
+  int		index;
+  struct pollfd *pollfds = loop->ss.pollfds;
+  int		event = 0;
+
+  if (evMask & GS_EV_READ)	event |= POLLIN;
+  if (evMask & GS_EV_WRITE)	event |= POLLOUT;
+  if (evMask & GS_EV_EXCEPT)	event |= POLLPRI;
+
+  if (fd < 0 || event <= 0 || fd >= (int)loop->ss.limit)
+    {
+      return;
+    }
+  index = loop->ss.index[fd];
   if (index < 0)
     {
-      return;	// No value set for descriptor, so no clear necessary.
+      return;
     }
   pollfds[index].events &= ~event;
   if (0 == pollfds[index].events)
     {
-      poll->index[fd] = -1;
-      poll->count--;
-      /* Move pollfds entries to fill the empty slot and adjust
-       * the corresponding index.
-       */
-      while (index < poll->count)
+      loop->ss.index[fd] = -1;
+      loop->ss.count--;
+      while (index < (int)loop->ss.count)
 	{
 	  pollfds[index] = pollfds[index + 1];
-	  poll->index[pollfds[index].fd]--;
+	  loop->ss.index[pollfds[index].fd]--;
 	  index++;
 	}
     }
 }
 
-static void setPollfd(int fd, int event, struct pollInfo *poll)
+static void
+backendSetFd(GSRLInternal *loop, int fd, int evMask)
 {
   int		index;
-  struct pollfd *pollfds = poll->pollfds;
+  struct pollfd *pollfds = loop->ss.pollfds;
+  int		event = 0;
+
+  if (evMask & GS_EV_READ)	event |= POLLIN;
+  if (evMask & GS_EV_WRITE)	event |= POLLOUT;
+  if (evMask & GS_EV_EXCEPT)	event |= POLLPRI;
 
   if (fd < 0 || event <= 0)
     {
       return;
     }
-  if (fd >= poll->limit)
+  if (fd >= (int)loop->ss.limit)
     {
-      int oldfd_limit = poll->limit;
+      int oldfd_limit = loop->ss.limit;
 
-      poll->limit = fd + 1;
-      if (0 == poll->index)
+      loop->ss.limit = fd + 1;
+      if (0 == loop->ss.index)
 	{
-	  poll->index = NSZoneMalloc(NSDefaultMallocZone(),
-	    poll->limit * sizeof(*(poll->index)));
+	  loop->ss.index = NSZoneMalloc(NSDefaultMallocZone(),
+	    loop->ss.limit * sizeof(*(loop->ss.index)));
 	}
       else
 	{
-	  poll->index = NSZoneRealloc(NSDefaultMallocZone(),
-	    poll->index, poll->limit * sizeof(*(poll->index)));
+	  loop->ss.index = NSZoneRealloc(NSDefaultMallocZone(),
+	    loop->ss.index, loop->ss.limit * sizeof(*(loop->ss.index)));
 	}
       do
 	{
-	  poll->index[oldfd_limit++] = -1;
+	  loop->ss.index[oldfd_limit++] = -1;
 	}
-      while (oldfd_limit < poll->limit);
+      while (oldfd_limit < (int)loop->ss.limit);
     }
-  index = poll->index[fd];
+  index = loop->ss.index[fd];
   if (index < 0)
     {
-      if (poll->count >= poll->capacity)
+      if (loop->ss.count >= loop->ss.capacity)
 	{
-	  poll->capacity += 8;
-	  if (0 == pollfds)
-	    {
-	      pollfds = NSZoneRealloc(NSDefaultMallocZone(),
-		pollfds, poll->capacity * sizeof (*pollfds));
-	    }
-	  else
-	    {
-	      pollfds = NSZoneRealloc(NSDefaultMallocZone(),
-		pollfds, poll->capacity * sizeof (*pollfds));
-	    }
-	  poll->pollfds = pollfds;
+	  loop->ss.capacity += 8;
+	  pollfds = NSZoneRealloc(NSDefaultMallocZone(),
+	    pollfds, loop->ss.capacity * sizeof(*pollfds));
+	  loop->ss.pollfds = pollfds;
 	}
-      index = poll->count++;
-      poll->index[fd] = index;
+      index = loop->ss.count++;
+      loop->ss.index[fd] = index;
       pollfds[index].fd = fd;
       pollfds[index].events = 0;
       pollfds[index].revents = 0;
     }
   pollfds[index].events |= event;
 }
+
+static void
+backendInvalidateFd(GSRLInternal *loop, int fd)
+{
+}
+
+static void
+backendResetCycle(GSRLInternal *loop)
+{
+  unsigned	i;
+
+  for (i = 0; i < loop->ss.count; i++)
+    {
+      loop->ss.index[loop->ss.pollfds[i].fd] = -1;
+    }
+  loop->ss.count = 0;
+}
+
+static int
+pollPoll(GSRLInternal *loop, int milliseconds, BOOL debug)
+{
+  int	ret = poll(loop->ss.pollfds, loop->ss.count, milliseconds);
+
+  if (debug)
+    {
+      NSLog(@"poll returned %d", ret);
+    }
+  return ret;
+}
+
+#endif /* HAVE_SYS_EPOLL_H / HAVE_POLL_F */
+
+/* Shared Unix watcher/port setup and event-signalling helpers */
+static void
+addPort(GSRLInternal *loop, NSPort *port, BOOL debug)
+{
+  NSInteger	port_fd_size = FDCOUNT;
+  NSInteger	port_fd_count = FDCOUNT;
+  NSInteger	port_fd_buffer[FDCOUNT];
+  NSInteger	*port_fd_array = port_fd_buffer;
+  GSIMapVal	value;
+
+  [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
+  while (port_fd_count > port_fd_size)
+    {
+      if (port_fd_array != port_fd_buffer) free(port_fd_array);
+      port_fd_size = port_fd_count;
+      port_fd_count = port_fd_size;
+      port_fd_array = malloc(sizeof(NSInteger) * port_fd_size);
+      [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
+    }
+  if (debug)
+    {
+      NSLog(@"listening to %"PRIdPTR" port handles", port_fd_count);
+    }
+  value.ptr = port;
+  while (port_fd_count--)
+    {
+      int	fd = (int)port_fd_array[port_fd_count];
+      GSIMapKey	key;
+
+      key.nsi = fd;
+      GSIMapAddPairNoRetain(loop->portMap, key, value);
+      GSIMapRemoveKey(loop->oldPortMap, key);
+      if (debug) NSLog(@"socket %d maps to %@.", fd, port);
+      backendSetFd(loop, fd, GS_EV_READ);
+    }
+  if (port_fd_array != port_fd_buffer) free(port_fd_array);
+}
+
+static BOOL
+unixSetupWatchers(GSRLInternal *loop, unsigned modeIndex, uint64_t bits, BOOL debug)
+{
+  GSRLEvents	*events = loop->events;
+  GSIArray	table = loop->watchers;
+  GSIMapTable	map;
+  unsigned	i;
+  BOOL		immediate = NO;
+
+  backendResetCycle(loop);
+
+  if (loop->inputFd >= 0)
+    {
+      backendSetFd(loop, loop->inputFd, GS_EV_READ);
+    }
+#if GS_USE_LIBDISPATCH_RUNLOOP
+  if (loop->isMainThread && loop->dispatchHandle != NULL
+    && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
+    {
+      backendSetFd(loop, (int)(intptr_t)loop->dispatchHandle, GS_EV_READ);
+    }
 #endif
+
+  map = loop->oldPortMap;
+  loop->oldPortMap = loop->portMap;
+  loop->portMap = map;
+  GSIMapCleanMap(loop->portMap);
+
+  GS_MUTEX_LOCK(events->lock);
+  i = GSIArrayCount(table);
+  while (i-- > 0)
+    {
+      GSRunLoopWatcher	*info = GSIArrayItemAtIndex(table, i).obj;
+
+      if (info->_invalidated || 0 == info->modeMask)
+	{
+	  GSIArrayRemoveItemAtIndex(table, i);
+	}
+      else if ((info->modeMask & bits) != 0)
+	{
+	  GSIMapTable	sigMap = &events->signalled[info->type];
+	  GSIMapKey	key;
+	  int		fd;
+
+	  key.ptr = info->data;
+	  if (GSIMapNodeForKey(sigMap, key) != NULL)
+	    {
+	      immediate = YES;
+	    }
+
+	  fd = (int)key.nsi;
+	  switch (info->type)
+	    {
+	      case ET_EDESC:
+		backendSetFd(loop, fd, GS_EV_EXCEPT);
+		if (debug) NSLog(@"listening for EDESC %d", fd);
+		break;
+
+	      case ET_RDESC:
+		backendSetFd(loop, fd, GS_EV_READ);
+		GSIMapRemoveKey(loop->oldPortMap, key);
+		if (debug) NSLog(@"listening for RDESC %d", fd);
+		break;
+
+	      case ET_WDESC:
+		backendSetFd(loop, fd, GS_EV_WRITE);
+		if (debug) NSLog(@"listening for WDESC %d", fd);
+		break;
+
+	      case ET_TRIGGER:
+		break;
+
+	      case ET_RPORT:
+		addPort(loop, info->receiver, debug);
+		break;
+	    }
+	}
+    }
+  GS_MUTEX_UNLOCK(events->lock);
+
+  while (loop->oldPortMap->nodeCount > 0)
+    {
+      GSIMapNode	node = GSIMapFirstNode(loop->oldPortMap);
+      int		fd = (int)node->key.nsi;
+      void		*p = node->value.ptr;
+
+      GSIMapRemoveKey(loop->oldPortMap, node->key);
+      backendClrFd(loop, fd, GS_EV_READ);
+      if (debug) NSLog(@"socket %d cleared to %p.", fd, p);
+    }
+
+  return immediate;
+}
+
+static void
+unixSignalReadyFd(GSRLInternal *loop, int fd, int readyMask, BOOL debug)
+{
+  GSRLEvents	*events = loop->events;
+  void		*handle = (void*)(intptr_t)fd;
+
+  if (readyMask & GS_EV_EXCEPT)
+    {
+      GSPrivateEventSignal(events, ET_EDESC, handle, handle, debug);
+    }
+  if (readyMask & GS_EV_WRITE)
+    {
+      GSPrivateEventSignal(events, ET_WDESC, handle, handle, debug);
+    }
+  if (readyMask & GS_EV_READ)
+    {
+      if (fd == loop->inputFd)
+	{
+	  NSRunLoop	*rl = [NSRunLoop currentRunLoop];
+
+	  if (debug) NSLog(@"thread was woken");
+	  [rl _resetThreadWakeup];
+	  [rl _fireThreadPerformers];
+	}
+#if GS_USE_LIBDISPATCH_RUNLOOP
+      else if (loop->isMainThread && loop->dispatchHandle != NULL
+	&& (fd == (int)(intptr_t)loop->dispatchHandle))
+	{
+	  if (debug) NSLog(@"thread dispatch drain");
+	  GSPrivateDispatchDrain(loop->dispatchHandle);
+	}
+#endif
+      else
+	{
+	  GSIMapNode	node;
+	  GSIMapKey	key;
+
+	  key.nsi = fd;
+	  node = GSIMapNodeForKey(loop->portMap, key);
+	  if (node)
+	    {
+	      GSPrivateEventSignal(events,
+		ET_RPORT, node->value.ptr, handle, debug);
+	    }
+	  else
+	    {
+	      GSPrivateEventSignal(events,
+		ET_RDESC, handle, handle, debug);
+	    }
+	}
+    }
+}
+
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+static void
+epollDispatchReady(GSRLInternal *loop, int readyCount, BOOL debug)
+{
+  GSRLEvents	*events = loop->events;
+  int		i;
+  int		epollCount = readyCount - (int)loop->ss.epermCount;
+
+  GS_MUTEX_LOCK(events->lock);
+  for (i = 0; i < (int)loop->ss.epermCount; i++)
+    {
+      int	fd = loop->ss.epermFds[i];
+      int	readyMask = (fd >= 0 && fd < (int)loop->ss.fdLimit)
+			  ? loop->ss.desired[fd] : 0;
+      if (readyMask != 0)
+	{
+	  unixSignalReadyFd(loop, fd, readyMask, debug);
+	}
+    }
+  for (i = 0; i < epollCount; i++)
+    {
+      int	fd = loop->ss.events[i].data.fd;
+      uint32_t	ev = loop->ss.events[i].events;
+      int	want = (fd >= 0 && fd < (int)loop->ss.fdLimit)
+		  ? loop->ss.registered[fd] : 0;
+      int	readyMask = 0;
+
+      if ((want & GS_EV_EXCEPT) && (ev & (EPOLLPRI | EPOLLERR | EPOLLHUP)))
+	{
+	  readyMask |= GS_EV_EXCEPT;
+	}
+      if ((want & GS_EV_WRITE) && (ev & (EPOLLOUT | EPOLLERR | EPOLLHUP)))
+	{
+	  readyMask |= GS_EV_WRITE;
+	}
+      if ((want & GS_EV_READ) && (ev & (EPOLLIN | EPOLLERR | EPOLLHUP)))
+	{
+	  readyMask |= GS_EV_READ;
+	}
+      if (readyMask != 0)
+	{
+	  unixSignalReadyFd(loop, fd, readyMask, debug);
+	}
+    }
+  GS_MUTEX_UNLOCK(events->lock);
+}
+#elif defined(HAVE_POLL_F)
+static void
+pollDispatchReady(GSRLInternal *loop, BOOL debug)
+{
+  GSRLEvents	*events = loop->events;
+  unsigned	i;
+
+  GS_MUTEX_LOCK(events->lock);
+  for (i = 0; i < loop->ss.count; i++)
+    {
+      short	want = loop->ss.pollfds[i].events;
+      short	found = loop->ss.pollfds[i].revents;
+      int	fd = loop->ss.pollfds[i].fd;
+      int	readyMask = 0;
+
+      if (found != 0)
+	{
+	  if ((want & POLLPRI)
+	    && (found & (POLLPRI | POLLERR | POLLHUP | POLLNVAL)))
+	    {
+	      readyMask |= GS_EV_EXCEPT;
+	    }
+	  if ((want & POLLOUT)
+	    && (found & (POLLOUT | POLLERR | POLLHUP | POLLNVAL)))
+	    {
+	      readyMask |= GS_EV_WRITE;
+	    }
+	  if ((want & POLLIN)
+	    && (found & (POLLIN | POLLERR | POLLHUP | POLLNVAL)))
+	    {
+	      readyMask |= GS_EV_READ;
+	    }
+	  if (readyMask != 0)
+	    {
+	      unixSignalReadyFd(loop, fd, readyMask, debug);
+	    }
+	}
+    }
+  GS_MUTEX_UNLOCK(events->lock);
+}
+#endif
+
+#endif /* !_WIN32 */
 
 
 @implementation	GSRunLoopCtxtBase
@@ -260,6 +819,24 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   wRetSel = @selector(retain);
   wRelImp = [[GSRunLoopWatcher class] instanceMethodForSelector: wRelSel];
   wRetImp = [[GSRunLoopWatcher class] instanceMethodForSelector: wRetSel];
+}
+
+- (void) resetWatcher: (void*)data type: (RunLoopEventType)type
+{
+#if !defined(_WIN32)
+  int	fd = (int)(intptr_t)data;
+
+  switch (type)
+    {
+      case ET_EDESC:
+      case ET_RDESC:
+      case ET_WDESC:
+	backendInvalidateFd(loop, fd);
+	break;
+      default:
+	break;
+    }
+#endif
 }
 
 - (void) clearWatcher: (void*)data type: (RunLoopEventType)type
@@ -317,15 +894,15 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   switch (type)
     {
       case ET_EDESC: 
-	clrPollfd(fd, POLLPRI, &loop->ss);
+	backendClrFd(loop, fd, GS_EV_EXCEPT);
 	break;
 
       case ET_RDESC: 
-	clrPollfd(fd, POLLIN, &loop->ss);
+	backendClrFd(loop, fd, GS_EV_READ);
 	break;
 
       case ET_WDESC: 
-	clrPollfd(fd, POLLOUT, &loop->ss);
+	backendClrFd(loop, fd, GS_EV_WRITE);
 	break;
 
       case ET_TRIGGER:
@@ -464,48 +1041,8 @@ static void setPollfd(int fd, int event, struct pollInfo *poll)
   return self;
 }
 
-#if	defined(HAVE_POLL_F)
-static void
-addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
-  struct pollInfo *poll, BOOL debug)
-{
-  NSInteger	port_fd_size = FDCOUNT;
-  NSInteger	port_fd_count = FDCOUNT;
-  NSInteger	port_fd_buffer[FDCOUNT];
-  NSInteger	*port_fd_array = port_fd_buffer;
-  GSIMapVal	value;
-
-  [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
-  while (port_fd_count > port_fd_size)
-    {
-      if (port_fd_array != port_fd_buffer) free(port_fd_array);
-      port_fd_size = port_fd_count;
-      port_fd_count = port_fd_size;
-      port_fd_array = malloc(sizeof(NSInteger)*port_fd_size);
-      [(NSSocketPort*)port getFds: port_fd_array count: &port_fd_count];
-    }
-  if (debug) NSLog(
-    @"listening to %"PRIdPTR" port handles\n", port_fd_count);
-  value.ptr = port;
-  while (port_fd_count--)
-    {
-      int	fd = (int)port_fd_array[port_fd_count];
-      GSIMapKey	key;
-
-      key.nsi = fd;
-      GSIMapAddPairNoRetain(map, key, value);
-      GSIMapRemoveKey(old, key);
-      if (debug) NSLog(@"socket %d maps to %@.", fd, port);
-      setPollfd(fd, POLLIN, poll);
-    }
-  if (port_fd_array != port_fd_buffer) free(port_fd_array);
-}
-#endif
-
 - (BOOL) pollUntil: (int64_t)microseconds
 {
-  GSRLEvents            *events = loop->events;
-  GSIArray              table = loop->watchers;
   uint64_t              bits = (UINT64_C(1) << modeIndex);
   BOOL                  immediate = NO;
   BOOL			fired = NO;
@@ -517,6 +1054,8 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     }
 {
 #if	defined(_WIN32)
+  GSRLEvents            *events = loop->events;
+  GSIArray              table = loop->watchers;
   NSMapEnumerator       hEnum;
   GSRunLoopWatcher      *watcher;
   HANDLE                handleArray[MAXIMUM_WAIT_OBJECTS];
@@ -892,11 +1431,9 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     }
 
 #else	/* _WIN32 */
-#ifdef  HAVE_POLL_F
-  GSIMapTable	map;
+#if (defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)) || defined(HAVE_POLL_F)
   int		milliseconds;
   int		poll_return;
-  unsigned	i;
 
   if (debug)
     {
@@ -904,147 +1441,14 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	microseconds, mode);
     }
 
-  /* Reset pollfds for this poll cycle so descriptors from inactive modes
-   * are not carried over.
-   */
-  for (i = 0; i < loop->ss.count; i++)
+  if (unixSetupWatchers(loop, modeIndex, bits, debug))
     {
-      loop->ss.index[loop->ss.pollfds[i].fd] = -1;
-    }
-  loop->ss.count = 0;
-
-  /* Watch for signals from other threads or libdispatch.
-   */
-  if (loop->inputFd >= 0)
-    {
-      setPollfd(loop->inputFd, POLLIN, &loop->ss);
-    }
-#if GS_USE_LIBDISPATCH_RUNLOOP
-  if (loop->isMainThread && loop->dispatchHandle != NULL
-    && (loop->commonModeMask & (UINT64_C(1) << modeIndex)))
-    {
-      setPollfd((int)(intptr_t)loop->dispatchHandle, POLLIN, &loop->ss);
-    }
-#endif
-
-  /* Set up an empty portMap for new socket to port mapping information.
-   */
-  map = loop->oldPortMap;
-  loop->oldPortMap = loop->portMap;
-  loop->portMap = map;
-  GSIMapCleanMap(loop->portMap);	// Clean without freeing memory
-
-  /* Grab the lock here in case we need to signal events for ET_TRIGGER
-   */
-  GS_MUTEX_LOCK(events->lock);
-  i = GSIArrayCount(table);
-  while (i-- > 0)
-    {
-      GSRunLoopWatcher	*info;
-
-      info = GSIArrayItemAtIndex(table, i).obj;
-      if (info->_invalidated || 0 == info->modeMask)
-	{
-	  GSIArrayRemoveItemAtIndex(table, i);
-	}
-      else if ((info->modeMask & bits) != 0)
-	{
-	  BOOL		signalled;
-	  GSIMapTable	map;
-	  GSIMapKey		key;
-	  int		fd;
-
-	  map = &events->signalled[info->type];
-	  key.ptr = info->data;
-	
-	  /* If this event has already been signalled we can poll
-	   * with no timeout and do not need to signal it again.
-	   */
-	  signalled = (GSIMapNodeForKey(map, key) ? YES : NO);
-	  if (signalled)
-	    {
-	      immediate = YES;
-	    }
-
-	  fd = (int)key.nsi;
-
-	  switch (info->type)
-	    {
-	      case ET_EDESC: 
-		setPollfd(fd, POLLPRI, &loop->ss);
-		if (debug) NSLog(@"listening for EDESC %d", fd);
-		break;
-
-	      case ET_RDESC: 
-		setPollfd(fd, POLLIN, &loop->ss);
-		/* Remove this descriptor from the old port map in case
-		 * it used to be used for one of the sockets of a port.
-		 */
-		GSIMapRemoveKey(loop->oldPortMap, key);
-		if (debug) NSLog(@"listening for RDESC %d", fd);
-		break;
-
-	      case ET_WDESC: 
-		setPollfd(fd, POLLOUT, &loop->ss);
-		if (debug) NSLog(@"listening for WDESC %d", fd);
-		break;
-
-	      case ET_TRIGGER:
-		break;
-
-	      case ET_RPORT: 
-		addPort(info->receiver, loop->portMap, loop->oldPortMap, &loop->ss, debug);
-		break;
-	    }
-	}
-    }
-  GS_MUTEX_UNLOCK(events->lock);
-
-  /* If there are socket->port mappings which used to exist but do not
-   * any more, we must stop watching for those sockets being readable.
-   */
-  while (loop->oldPortMap->nodeCount > 0)
-    {
-      GSIMapNode	node = GSIMapFirstNode(loop->oldPortMap);
-      int		fd = (int)node->key.nsi;
-      void		*p = node->value.ptr;
-
-      GSIMapRemoveKey(loop->oldPortMap, node->key);
-      clrPollfd(fd, POLLIN, &loop->ss);
-      if (debug) NSLog(@"socket %d cleared to %p.", fd, p);
+      immediate = YES;
     }
 
-  /*
-   * If there are notifications in the 'idle' queue, we try an
-   * instantaneous select so that, if there is no input pending,
-   * we can service the queue.  Similarly, if a task has completed,
-   * we need to deliver its notifications.
-   */
-  if (GSPrivateCheckTasks())
+  if (GSPrivateCheckTasks() || GSPrivateNotifyMore(mode) || immediate)
     {
       microseconds = 0;
-    }
-  if (GSPrivateNotifyMore(mode) || immediate)
-    {
-      microseconds = 0;
-    }
-
-  if (debug)
-    {
-      NSMutableString	*m = [NSMutableString new];
-      unsigned		i;
-
-      for (i = 0; i < loop->ss.count; i++)
-	{
-	  if (i > 0)
-	    {
-	      [m appendString: @","];
-	    }
-	  [m appendFormat: @"%d:%x",
-	    loop->ss.pollfds[i].fd, (unsigned)loop->ss.pollfds[i].events];
-	}
-      NSLog(@"-pollUntil: listens for %@.", m);
-      RELEASE(m);
     }
 
   if (microseconds > 0)
@@ -1055,8 +1459,6 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
 	}
       else
 	{
-	  /* Round up to a millisecond boundary.
-	   */
 	  if (0 == (microseconds % 1000))
 	    {
 	      milliseconds = (int)(microseconds / 1000);
@@ -1075,27 +1477,13 @@ addPort(NSPort *port, GSIMapTable map, GSIMapTable old,
     {
       loop->isWaiting = YES;
     }
-if (debug)
-{
-NSLog(@"poll timeout: %" PRId64, microseconds);
-NSLog(@"current mode: %@", mode);
-NSLog(@"tasks pending: %d", GSPrivateCheckTasks());
-NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
-}
 
-  poll_return = poll(loop->ss.pollfds, loop->ss.count, milliseconds);
-  loop->isWaiting = NO;
-#if 0
-{
-  unsigned int i;
-  fprintf(stderr, "ret %d %d:", poll_return, loop->ss.count);
-  for (i = 0; i < loop->ss.count; i++)
-    fprintf(stderr, " %d,%x", loop->ss.pollfds[i].fd, loop->ss.pollfds[i].revents);
-  fprintf(stderr, "\n");
-}
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+  poll_return = epollPoll(loop, milliseconds, debug);
+#else
+  poll_return = pollPoll(loop, milliseconds, debug);
 #endif
-
-  if (debug) NSLog(@"poll returned %d\n", poll_return);
+  loop->isWaiting = NO;
 
   if (poll_return < 0)
     {
@@ -1106,14 +1494,10 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 	}
       else if (errno == 0)
 	{
-	  /* Some systems returns an errno == 0. Not sure why */
 	  poll_return = 0;
 	}
       else
 	{
-	  /* Some exceptional condition happened. */
-	  /* xxx We can do something with exception_fds, instead of
-	     aborting here. */
 	  NSLog (@"poll() error in -acceptInputForMode:beforeDate: '%@'",
 	    [NSError _last]);
 	  abort ();
@@ -1122,80 +1506,13 @@ NSLog(@"notifications pending: %d", GSPrivateNotifyMore(mode));
 
   GSPrivateNotifyASAP(mode);
 
-  /*
-   * If the poll returned no descriptors with events, we have no more to do.
-   */
   if (poll_return > 0)
     {
-      GS_MUTEX_LOCK(events->lock);
-      for (i = 0; i < loop->ss.count; i++)
-	{
-	  short	want = loop->ss.pollfds[i].events;
-	  short	found = loop->ss.pollfds[i].revents;
-	  int	fd = loop->ss.pollfds[i].fd;
-	  void	*handle = (void*)(intptr_t)fd;
-
-	  if (found != 0)
-	    {
-	      /*
-	       * The poll() call supports various error conditions - all
-	       * errors should be handled by any available handler.
-	       * The ET_EDSEC handler is the primary handler for exceptions
-	       * though it is more generally used to deal with out-of-band data.
-	       */
-	      if ((want & POLLPRI)
-	        && (found & (POLLPRI|POLLERR|POLLHUP|POLLNVAL)))
-		{
-		  GSPrivateEventSignal(events, ET_EDESC, handle, handle, debug);
-		}
-	      if ((want & POLLOUT)
-		&& (found & (POLLOUT|POLLERR|POLLHUP|POLLNVAL)))
-		{
-		  GSPrivateEventSignal(events, ET_WDESC, handle, handle, debug);
-		}
-	      if ((want & POLLIN)
-		&& (found & (POLLIN|POLLERR|POLLHUP|POLLNVAL)))
-		{
-		  if (fd == loop->inputFd)
-		    {
-		      NSRunLoop	*rl = [NSRunLoop currentRunLoop];
-
-		      NSDebugMLLog(@"NSRunLoop", @"thread was woken");
-		      [rl _resetThreadWakeup];	// consume event
-		      [rl _fireThreadPerformers];
-		    }
-#if GS_USE_LIBDISPATCH_RUNLOOP
-		  else if (loop->isMainThread && loop->dispatchHandle != NULL
-		    && (fd == (int)(intptr_t)loop->dispatchHandle))
-		    {
-		      NSDebugMLLog(@"NSRunLoop", @"thread dispatch drain");
-		      GSPrivateDispatchDrain(loop->dispatchHandle);
-		    }
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+      epollDispatchReady(loop, poll_return, debug);
+#else
+      pollDispatchReady(loop, debug);
 #endif
-		  else
-		    {
-		      GSIMapNode	node;
-		      GSIMapKey		key;
-
-		      key.nsi = fd;
-		      node = GSIMapNodeForKey(loop->portMap, key);
-		      if (node)
-			{
-			  /* A socket descriptor was mapped to be a port event
-			   */
-			  GSPrivateEventSignal(events,
-			    ET_RPORT, node->value.ptr, handle, debug);
-			}
-		      else
-			{
-			  GSPrivateEventSignal(events,
-			    ET_RDESC, handle, handle, debug);
-			}
-		    }
-		}
-	    }
-	}
-      GS_MUTEX_UNLOCK(events->lock);
     }
 #endif
 #endif	/* _WIN32 */

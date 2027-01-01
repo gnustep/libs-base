@@ -37,6 +37,9 @@
 #ifdef HAVE_SYS_TIME_H
 #include <sys/time.h>
 #endif
+#ifdef HAVE_SYS_EPOLL_H
+#include <sys/epoll.h>
+#endif
 
 #ifdef HAVE_POLL_F
 #include <poll.h>
@@ -134,15 +137,28 @@ typedef struct {
   NSMapTable            *handleMap;		/* Maps handles to events */
   NSMapTable            *winMsgMap;		/* Maps messages to events */
 #else
-#ifdef  HAVE_POLL_F
-  struct pollInfo {
+  struct {
+#if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_EPOLL_CREATE1)
+    int			epfd;			/* epoll file descriptor */
+    struct epoll_event	*events;		/* epoll_wait output buffer */
+    unsigned		eventsCap;		/* capacity of events buffer */
+    int			*registered;		/* active epoll mask per fd */
+    int			*desired;		/* target epoll mask per fd */
+    int			*dirtyFds;		/* fds modified this cycle */
+    uint8_t		*inDirty;		/* 1 if fd is in dirtyFds */
+    int			*epermFds;		/* non-epollable fds (files) */
+    unsigned		epermCount;		/* count of EPERM fds */
+    unsigned		dirtyCount;		/* number of dirty fds */
+    unsigned		dirtyCap;		/* capacity of dirtyFds */
+    unsigned		fdLimit;		/* size of registered/desired */
+#elif defined(HAVE_POLL_F)
     struct pollfd 	*pollfds;
     unsigned		capacity;		/* Size of pollfds array */
     unsigned		count;			/* Number of used entries */
     int			*index;			/* Map fd to pollfds index */
     unsigned		limit;			/* Highest file descriptor */
-  } ss;						/* System Specific information */
 #endif
+  } ss;						/* System Specific information */
 #endif
 
 } GSRLInternal;
@@ -173,6 +189,7 @@ typedef struct {
 }
 
 - (void) clearWatcher: (void*)data type: (RunLoopEventType)type;
+- (void) resetWatcher: (void*)data type: (RunLoopEventType)type;
 - (id) initWithMode: (NSString*)theMode for: (GSRLInternal*)l;
 - (BOOL) pollUntil: (int64_t)microseconds;
 

@@ -817,6 +817,7 @@ enable_largefile
 enable_nxconstantstring
 enable_bfd
 with_unwind
+enable_epoll
 enable_procfs
 enable_procfs_psinfo
 enable_pass_arguments
@@ -1525,6 +1526,10 @@ Optional Features:
                           has the effect of changing the license of
                           gnustep-base from LGPL to GPL since libbfd uses the
                           GPL license
+  --enable-epoll          Enables the use of epoll for run loop polling on
+                          systems which support it. This should be more
+                          efficient for programs which use huge numbers of
+                          file descriptors
   --enable-procfs         Use /proc filesystem (default)
   --enable-procfs-psinfo  Use /proc/%pid% to get info
   --enable-pass-arguments Force user main call to NSProcessInfo initialize
@@ -11587,6 +11592,42 @@ printf '%s\n' "no" >&6; }
     { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
   fi
+fi
+
+#--------------------------------------------------------------------
+# If we have epoll we may use it instead of poll
+#--------------------------------------------------------------------
+
+# Check whether --enable-epoll was given.
+if test ${enable_epoll+y}
+then :
+  enableval=$enable_epoll;
+else case e in #(
+  e) enable_epoll=no ;;
+esac
+fi
+
+if test $enable_epoll = yes ; then
+ac_fn_c_check_header_compile "$LINENO" "sys/epoll.h" "ac_cv_header_sys_epoll_h" "$ac_includes_default"
+if test "x$ac_cv_header_sys_epoll_h" = xyes
+then :
+  printf '%s\n' "#define HAVE_SYS_EPOLL_H 1" >>confdefs.h
+
+fi
+
+ac_fn_c_check_func "$LINENO" "epoll_create1" "ac_cv_func_epoll_create1"
+if test "x$ac_cv_func_epoll_create1" = xyes
+then :
+  printf '%s\n' "#define HAVE_EPOLL_CREATE1 1" >>confdefs.h
+
+fi
+ac_fn_c_check_func "$LINENO" "epoll_wait" "ac_cv_func_epoll_wait"
+if test "x$ac_cv_func_epoll_wait" = xyes
+then :
+  printf '%s\n' "#define HAVE_EPOLL_WAIT 1" >>confdefs.h
+
+fi
+
 fi
 
 #--------------------------------------------------------------------
