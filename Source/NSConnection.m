@@ -425,6 +425,49 @@ static NSLock	*cached_proxies_gate = nil;
  */
 @implementation NSConnection
 
+/*
+ * Return YES if any valid connection other than excluded is currently
+ * listening on receivePort in the given runLoop and mode.
+ */
++ (BOOL) _otherConnection: (NSConnection*)excluded
+		 usesPort: (NSPort*)receivePort
+		   inLoop: (NSRunLoop*)loop
+		  forMode: (NSString*)mode
+{
+  NSHashEnumerator	enumerator;
+  NSConnection		*c;
+  BOOL			found = NO;
+
+  if (receivePort == nil || loop == nil || mode == nil)
+    {
+      return NO;
+    }
+
+  GS_M_LOCK(connection_table_gate);
+  enumerator = NSEnumerateHashTable(connection_table);
+  while ((c = (NSConnection*)NSNextHashEnumeratorItem(&enumerator)) != nil)
+    {
+      if (c != excluded && [c isValid] == YES
+	&& [receivePort isEqual: [c receivePort]])
+	{
+	  GS_M_LOCK(GSIVar(c, _refGate));
+	  if ([GSIVar(c, _runLoops) indexOfObjectIdenticalTo: loop] != NSNotFound
+	    && [GSIVar(c, _requestModes) containsObject: mode] == YES)
+	    {
+	      found = YES;
+	    }
+	  GSM_UNLOCK(GSIVar(c, _refGate));
+	  if (found == YES)
+	    {
+	      break;
+	    }
+	}
+    }
+  NSEndHashTableEnumeration(&enumerator);
+  GSM_UNLOCK(connection_table_gate);
+  return found;
+}
+
 /**
  * Returns an array containing all the NSConnection objects known to
  * the system. These connections will be valid at the time that the
@@ -804,15 +847,27 @@ static NSLock	*cached_proxies_gate = nil;
     {
       if ([IrequestModes containsObject: mode] == NO)
 	{
-	  NSUInteger	c = [IrunLoops count];
+	  NSArray	*loops = [IrunLoops copy];
+	  NSUInteger	c = [loops count];
 
+	  [IrequestModes addObject: mode];
+	  GSM_UNLOCK(IrefGate);
 	  while (c-- > 0)
 	    {
-	      NSRunLoop	*loop = [IrunLoops objectAtIndex: c];
+	      NSRunLoop	*loop = [loops objectAtIndex: c];
 
-	      [IreceivePort addConnection: self toRunLoop: loop forMode: mode];
+	      if (NO == [connectionClass _otherConnection: self
+						 usesPort: IreceivePort
+						   inLoop: loop
+						  forMode: mode])
+		{
+		  [IreceivePort addConnection: self
+				    toRunLoop: loop
+				      forMode: mode];
+		}
 	    }
-	  [IrequestModes addObject: mode];
+	  RELEASE(loops);
+	  return;
 	}
     }
   GSM_UNLOCK(IrefGate);
@@ -829,15 +884,27 @@ static NSLock	*cached_proxies_gate = nil;
     {
       if ([IrunLoops indexOfObjectIdenticalTo: loop] == NSNotFound)
 	{
-	  NSUInteger		c = [IrequestModes count];
+	  NSArray	*modes = [IrequestModes copy];
+	  NSUInteger	c = [modes count];
 
+	  [IrunLoops addObject: loop];
+	  GSM_UNLOCK(IrefGate);
 	  while (c-- > 0)
 	    {
-	      NSString	*mode = [IrequestModes objectAtIndex: c];
+	      NSString	*mode = [modes objectAtIndex: c];
 
-	      [IreceivePort addConnection: self toRunLoop: loop forMode: mode];
+	      if (NO == [connectionClass _otherConnection: self
+						 usesPort: IreceivePort
+						   inLoop: loop
+						  forMode: mode])
+		{
+		  [IreceivePort addConnection: self
+				    toRunLoop: loop
+				      forMode: mode];
+		}
 	    }
-	  [IrunLoops addObject: loop];
+	  RELEASE(modes);
+	  return;
 	}
     }
   GSM_UNLOCK(IrefGate);
@@ -1517,17 +1584,27 @@ static NSLock	*cached_proxies_gate = nil;
   GS_M_LOCK(IrefGate);
   if (IrequestModes != nil && [IrequestModes containsObject: mode])
     {
-      NSUInteger	c = [IrunLoops count];
+      NSArray		*loops = [IrunLoops copy];
+      NSUInteger	c = [loops count];
 
+      [IrequestModes removeObject: mode];
+      GSM_UNLOCK(IrefGate);
       while (c-- > 0)
 	{
-	  NSRunLoop	*loop = [IrunLoops objectAtIndex: c];
+	  NSRunLoop	*loop = [loops objectAtIndex: c];
 
-	  [IreceivePort removeConnection: self
-			     fromRunLoop: loop
-				 forMode: mode];
+	  if (NO == [connectionClass _otherConnection: self
+					     usesPort: IreceivePort
+					       inLoop: loop
+					      forMode: mode])
+	    {
+	      [IreceivePort removeConnection: self
+				 fromRunLoop: loop
+				     forMode: mode];
+	    }
 	}
-      [IrequestModes removeObject: mode];
+      RELEASE(loops);
+      return;
     }
   GSM_UNLOCK(IrefGate);
 }
@@ -1544,17 +1621,29 @@ static NSLock	*cached_proxies_gate = nil;
 
       if (pos != NSNotFound)
 	{
-	  NSUInteger	c = [IrequestModes count];
+	  NSArray		*modes = [IrequestModes copy];
+	  NSUInteger	c = [modes count];
 
+	  RETAIN(loop);
+	  [IrunLoops removeObjectAtIndex: pos];
+	  GSM_UNLOCK(IrefGate);
 	  while (c-- > 0)
 	    {
-	      NSString	*mode = [IrequestModes objectAtIndex: c];
+	      NSString	*mode = [modes objectAtIndex: c];
 
-	      [IreceivePort removeConnection: self
-				 fromRunLoop: [IrunLoops objectAtIndex: pos]
-				     forMode: mode];
+	      if (NO == [connectionClass _otherConnection: self
+						 usesPort: IreceivePort
+						   inLoop: loop
+						  forMode: mode])
+		{
+		  [IreceivePort removeConnection: self
+				     fromRunLoop: loop
+					 forMode: mode];
+		}
 	    }
-	  [IrunLoops removeObjectAtIndex: pos];
+	  RELEASE(loop);
+	  RELEASE(modes);
+	  return;
 	}
     }
   GSM_UNLOCK(IrefGate);
