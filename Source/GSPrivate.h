@@ -24,6 +24,26 @@
 #define _GSPrivate_h_
 
 #include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
+
+/* Returns the leading integer in a C string, limited to the range of int.
+ */
+static inline int
+GSPrivateIntFromCString(const char *str)
+{
+  long long	v = strtoll(str, 0, 10);
+
+  if (v > INT_MAX)
+    {
+      return INT_MAX;
+    }
+  if (v < INT_MIN)
+    {
+      return INT_MIN;
+    }
+  return (int)v;
+}
 
 #import "Foundation/NSBundle.h"
 #import "Foundation/NSError.h"

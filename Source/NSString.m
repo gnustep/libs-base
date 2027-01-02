@@ -4850,70 +4850,27 @@ enum GSStringOption {
 
 /**
  * <p>Returns the string's content as an int.<br/>
+ * Values outside the range of the type give INT_MAX or INT_MIN.
  * Current implementation uses a C runtime library function, which does not
- * detect conversion errors -- use with care!</p>
+ * detect other conversion errors -- use with care!</p>
  */
 - (int) intValue
 {
-  const char *ptr = [self UTF8String];
-
-  while (isspace(*(const uint8_t*)ptr))
-    {
-      ptr++;
-    }
-  if ('-' == *ptr)
-    {
-      return (int)atoi(ptr);
-    }
-  else
-    {
-      uint64_t v;
-
-      v = strtoul(ptr, 0, 10);
-      return (int)v;
-    } 
+  return GSPrivateIntFromCString([self UTF8String]);
 }
 
 - (NSInteger) integerValue
 {
-  const char *ptr = [self UTF8String];
-
-  while (isspace(*(const uint8_t*)ptr))
-    {
-      ptr++;
-    }
-  if ('-' == *ptr)
-    {
-      return (NSInteger)atoll(ptr);
-    }
-  else
-    {
-      uint64_t  v;
-
-      v = (uint64_t)strtoull(ptr, 0, 10);
-      return (NSInteger)v;
-    } 
+#if GS_SIZEOF_VOIDP == GS_SIZEOF_LONG
+  return strtol([self UTF8String], 0, 10);
+#else
+  return strtoll([self UTF8String], 0, 10);
+#endif
 }
 
 - (long long) longLongValue
 {
-  const char *ptr = [self UTF8String];
-
-  while (isspace(*(const uint8_t*)ptr))
-    {
-      ptr++;
-    }
-  if ('-' == *ptr)
-    {
-      return atoll(ptr);
-    }
-  else
-    {
-      unsigned long long l;
-
-      l = strtoull(ptr, 0, 10);
-      return (long long)l;
-    } 
+  return strtoll([self UTF8String], 0, 10);
 }
 
 // Working With Encodings
