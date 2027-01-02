@@ -64,9 +64,9 @@
 
 /*
  *	Setup for inline operation of string arrays.
+ *	The array retains its strings, as damaged data may cause one to be
+ *	removed from its container before a later cross reference to it.
  */
-#define	GSI_ARRAY_NO_RETAIN	1
-#define	GSI_ARRAY_NO_RELEASE	1
 #define	GSI_ARRAY_TYPES	GSUNION_OBJ
 
 #include "GNUstepBase/GSIArray.h"
@@ -514,6 +514,32 @@ endDeserializerInfo(_NSDeserializerInfo* info)
     }
 }
 
+/* Reads a count of items, each of which takes at least width bytes of the
+ * data.  A damaged count which the rest of the data can't hold is rejected
+ * before memory is allocated for the items.
+ */
+static unsigned
+deserializeCount(_NSDeserializerInfo* info, unsigned width)
+{
+  unsigned	count;
+  NSUInteger	length;
+
+  count = (*info->deiImp)(info->data, deiSel, info->cursor);
+  length = [info->data length];
+  if (*info->cursor > length || count > (length - *info->cursor) / width)
+    {
+      [NSException raise: NSRangeException
+		  format: @"Count %u exceeds the serialized data", count];
+    }
+  return count;
+}
+
+/* Containers grow as they are filled, so their initial capacity is limited:
+ * otherwise damaged data with many nested containers, each claiming all of
+ * the remaining data, could use up memory.
+ */
+#define	INITIAL_CAPACITY(count)	((count) > 1024 ? 1024 : (count))
+
 static id
 deserializeFromInfo(_NSDeserializerInfo* info)
 {
@@ -549,7 +575,7 @@ deserializeFromInfo(_NSDeserializerInfo* info)
 	  NSString	*s;
 	  char		*b;
 	
-	  size = (*info->deiImp)(info->data, deiSel, info->cursor);
+	  size = deserializeCount(info, 1);
 	  /* A serialised C string always stores its length as the byte count
 	   * including the nul terminator, so size is at least 1.  A zero here
 	   * means corrupt data; reject it rather than letting 'size - 1' below
@@ -591,7 +617,7 @@ deserializeFromInfo(_NSDeserializerInfo* info)
 	  NSString	*s;
 	  unichar	*b;
 	
-	  size = (*info->deiImp)(info->data, deiSel, info->cursor);
+	  size = deserializeCount(info, sizeof(unichar));
 	  b = NSZoneMalloc(NSDefaultMallocZone(), size*sizeof(unichar));
 	  (*info->debImp)(info->data, debSel, b, size*sizeof(unichar),
 	    info->cursor);
@@ -621,12 +647,12 @@ deserializeFromInfo(_NSDeserializerInfo* info)
 
       case ST_ARRAY:
       case ST_MARRAY:
-	size = (*info->deiImp)(info->data, deiSel, info->cursor);
+	size = deserializeCount(info, 1);
 	{
 	  id		a;
 
 	  a = NSAllocateObject(MACls, 0, NSDefaultMallocZone());
-	  a = (*maInitImp)(a, maInitSel, size);
+	  a = (*maInitImp)(a, maInitSel, INITIAL_CAPACITY(size));
 	  if (a != nil)
 	    {
 	      unsigned	i;
@@ -653,12 +679,12 @@ deserializeFromInfo(_NSDeserializerInfo* info)
 
       case ST_DICT:
       case ST_MDICT:
-	size = (*info->deiImp)(info->data, deiSel, info->cursor);
+	size = deserializeCount(info, 2);
 	{
 	  id		d;
 
 	  d = NSAllocateObject(MDCls, 0, NSDefaultMallocZone());
-	  d = (*mdInitImp)(d, mdInitSel, size);
+	  d = (*mdInitImp)(d, mdInitSel, INITIAL_CAPACITY(size));
 	  if (d != nil)
 	    {
 	      unsigned int	i;
@@ -708,7 +734,7 @@ deserializeFromInfo(_NSDeserializerInfo* info)
 	{
 	  NSData	*d;
 
-	  size = (*info->deiImp)(info->data, deiSel, info->cursor);
+	  size = deserializeCount(info, 1);
 	  d = (NSData*)NSAllocateObject(DCls, 0, NSDefaultMallocZone());
 	  if (size > 0)
 	    {
