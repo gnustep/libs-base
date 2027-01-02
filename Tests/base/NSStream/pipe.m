@@ -16,45 +16,45 @@ static NSMutableData *testData;
 
 @implementation Listener
 
-- (void)stream:(NSStream *)theStream handleEvent:(NSStreamEvent)streamEvent
+- (void) stream: (NSStream *)theStream handleEvent: (NSStreamEvent)streamEvent
 {
   static uint8_t buffer[4096];
   static int writePointer=0;
 
   switch (streamEvent) 
     {
-    case NSStreamEventHasSpaceAvailable:
+    case NSStreamEventHasSpaceAvailable: 
       {
         NSAssert(theStream==defaultOutput, @"Wrong stream for writing");
         if (writePointer<[goldData length])
           {
-            int writeReturn = [defaultOutput write:[goldData bytes]+writePointer 
-                                             maxLength:[goldData length]-writePointer];
+            int writeReturn = [defaultOutput write: [goldData bytes]+writePointer 
+                                             maxLength: [goldData length]-writePointer];
             writePointer += writeReturn;
           }          
         else
             [defaultOutput close];          
         break;
       }
-    case NSStreamEventHasBytesAvailable:
+    case NSStreamEventHasBytesAvailable: 
       {
         int readSize;
         NSAssert(theStream==defaultInput, @"Wrong stream for reading");
-        readSize = [defaultInput read:buffer maxLength:4096];
+        readSize = [defaultInput read: buffer maxLength: 4096];
         NSAssert(readSize>=0, @"read error");
         if (readSize==0)
           [defaultInput close];
         else
-          [testData appendBytes:buffer length:readSize];
+          [testData appendBytes: buffer length: readSize];
         break;
       }
-    case NSStreamEventErrorOccurred:
+    case NSStreamEventErrorOccurred: 
       {
         NSAssert1(1, @"Error! code is %ld",
           (long int)[[theStream streamError] code]);
         break;
       }  
-    default:
+    default: 
       break;
     }
 } 
@@ -63,29 +63,29 @@ static NSMutableData *testData;
 
 int main()
 {
-  NSAutoreleasePool   *arp = [NSAutoreleasePool new];
+  ENTER_POOL
   NSRunLoop *rl = [NSRunLoop currentRunLoop];
   Listener *li = [[Listener new] autorelease];
   NSString *path = @"pipe.m";
   NSDate   *end;
   
-  [NSStream pipeWithInputStream:&defaultInput outputStream:&defaultOutput];
-  goldData = [NSData dataWithContentsOfFile:path];
-  testData = [NSMutableData dataWithCapacity:4096];
-  [defaultInput setDelegate:li];
-  [defaultOutput setDelegate:li];
-  [defaultInput scheduleInRunLoop:rl forMode:NSDefaultRunLoopMode];
-  [defaultOutput scheduleInRunLoop:rl forMode:NSDefaultRunLoopMode];
+  [NSStream pipeWithInputStream: &defaultInput outputStream: &defaultOutput];
+  goldData = [NSData dataWithContentsOfFile: path];
+  testData = [NSMutableData dataWithCapacity: 4096];
+  [defaultInput setDelegate: li];
+  [defaultOutput setDelegate: li];
+  [defaultInput scheduleInRunLoop: rl forMode: NSDefaultRunLoopMode];
+  [defaultOutput scheduleInRunLoop: rl forMode: NSDefaultRunLoopMode];
   [defaultInput open];
   [defaultOutput open];
   end = [NSDate dateWithTimeIntervalSinceNow: 0.5];
-  while (NO == [goldData isEqualToData:testData]
+  while (NO == [goldData isEqualToData: testData]
     && [end timeIntervalSinceNow] > 0.0)
     {
       [rl runMode: NSDefaultRunLoopMode beforeDate: end];
     }
-  PASS([goldData isEqualToData:testData], "Local pipe");
-  [arp release];
+  PASS([goldData isEqualToData: testData], "Local pipe")
+  LEAVE_POOL
   return 0;
 }
 #else

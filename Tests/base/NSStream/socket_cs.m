@@ -292,7 +292,7 @@ NSLog(@"%@ Server %p accept failed (no connection)", prefix, theStream);
 
 int main()
 {
-  CREATE_AUTORELEASE_POOL(arp);
+  ENTER_POOL
   NSRunLoop *rl = [NSRunLoop currentRunLoop];
   NSHost *host = [NSHost hostWithAddress: @"127.0.0.1"];
   ServerListener *sli;
@@ -337,7 +337,7 @@ int main()
     {
       [rl runMode: NSDefaultRunLoopMode beforeDate: end];
     }
-  PASS([goldData isEqualToData: testData], "Local tcp");
+  PASS([goldData isEqualToData: testData], "Local tcp")
   if ([end timeIntervalSinceNow] < 0.0)
     NSLog(@"%@ timed out.\n", prefix);
 
@@ -379,7 +379,7 @@ int main()
     {
       [rl runMode: NSDefaultRunLoopMode beforeDate: end];
     }
-  PASS([goldData isEqualToData: testData], "Local tcp (blocking open)");
+  PASS([goldData isEqualToData: testData], "Local tcp (blocking open)")
   if ([end timeIntervalSinceNow] < 0.0)
     NSLog(@"%@ timed out.\n", prefix);
 
@@ -419,7 +419,7 @@ int main()
     {
       [rl runMode: NSDefaultRunLoopMode beforeDate: end];
     }
-  PASS([goldData isEqualToData: testData], "Local socket");
+  PASS([goldData isEqualToData: testData], "Local socket")
   if ([end timeIntervalSinceNow] < 0.0)
     NSLog(@"%@ timed out.\n", prefix);
 
@@ -462,7 +462,7 @@ int main()
     {
       [rl runMode: NSDefaultRunLoopMode beforeDate: end];
     }
-  PASS([goldData isEqualToData: testData], "Local socket (blocking open)");
+  PASS([goldData isEqualToData: testData], "Local socket (blocking open)")
   if ([end timeIntervalSinceNow] < 0.0)
     NSLog(@"%@ timed out.\n", prefix);
 
@@ -475,7 +475,7 @@ int main()
 
   [[NSFileManager defaultManager] removeFileAtPath: socketPath handler: nil];
 
-  RELEASE(arp);
+  LEAVE_POOL
   return 0;
 }
 #else

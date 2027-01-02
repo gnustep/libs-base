@@ -116,7 +116,7 @@ NSLog(@"%@", [defaultInput streamError]);
 
 int main()
 {
-  NSAutoreleasePool   *arp = [NSAutoreleasePool new];
+  ENTER_POOL
   NSRunLoop *rl;
   NSString *name;
   NSHost *host;
@@ -155,7 +155,7 @@ int main()
 
   // I cannot verify the content at www.google.com,
   // so as long as it has something, that is PASSing
-  PASS(byteCount>0, "read www.google.com");
+  PASS(byteCount>0, "read www.google.com")
   [defaultInput setDelegate: nil];
   [defaultOutput setDelegate: nil];
   END_SET("NSStream to an external host")
@@ -187,7 +187,7 @@ int main()
     [defaultInput setProperty: name forKey: GSTLSServerName];
     [defaultOutput setProperty: name forKey: GSTLSServerName];
 
-/* Our getStreamsToHost:port:inputStream:outputStream: does this using some
+/* Our getStreamsToHost: port: inputStream: outputStream: does this using some
  * randomly selected name fo the host.  To use a specific name we may want
  * an override here.
  * [defaultOutput setProperty: name forKey: GSTLSServerName];
@@ -201,12 +201,12 @@ int main()
 	[rl runMode: NSDefaultRunLoopMode beforeDate: d];
       }
 
-    PASS(byteCount>0, "read www.google.com https");
+    PASS(byteCount>0, "read www.google.com https")
     [defaultInput setDelegate: nil];
     [defaultOutput setDelegate: nil];
   END_SET("NSStream SSL")
 
-  [arp release];
+  LEAVE_POOL
   return 0;
 }
 

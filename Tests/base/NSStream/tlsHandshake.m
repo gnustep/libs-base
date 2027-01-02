@@ -59,11 +59,11 @@
 {
   ENTER_POOL
   [[NSNotificationCenter defaultCenter] addObserver: self
-    selector: @selector(accepted:)
+    selector: @selector(accepted: )
     name: NSFileHandleConnectionAcceptedNotification
     object: listener];
   [listener acceptConnectionInBackgroundAndNotify];
-  [[NSRunLoop currentRunLoop] runUntilDate:
+  [[NSRunLoop currentRunLoop] runUntilDate: 
     [NSDate dateWithTimeIntervalSinceNow: 30.0]];
   LEAVE_POOL
 }
@@ -138,23 +138,23 @@
 
   switch (event)
     {
-      case NSStreamEventOpenCompleted:
+      case NSStreamEventOpenCompleted: 
 	if (s == op)
 	  {
 	    opened = YES;
 	  }
 	break;
-      case NSStreamEventHasSpaceAvailable:
+      case NSStreamEventHasSpaceAvailable: 
 	writable = YES;
 	[op write: (const uint8_t*)request maxLength: strlen(request)];
 	break;
-      case NSStreamEventErrorOccurred:
+      case NSStreamEventErrorOccurred: 
 	failed = YES;
 	break;
-      case NSStreamEventEndEncountered:
+      case NSStreamEventEndEncountered: 
 	ended = YES;
 	break;
-      default:
+      default: 
 	break;
     }
 }
@@ -169,7 +169,7 @@ int main()
     const char	*request = "GET / HTTP/1.0\r\n\r\n";
 
     server = AUTORELEASE([[Server alloc] initClosing: YES]);
-    [NSThread detachNewThreadSelector: @selector(run:)
+    [NSThread detachNewThreadSelector: @selector(run: )
 			     toTarget: server
 			   withObject: nil];
     [NSThread sleepForTimeInterval: 0.2];
@@ -183,7 +183,7 @@ int main()
       "and its output stream has an error")
 
     server = AUTORELEASE([[Server alloc] initClosing: NO]);
-    [NSThread detachNewThreadSelector: @selector(run:)
+    [NSThread detachNewThreadSelector: @selector(run: )
 			     toTarget: server
 			   withObject: nil];
     [NSThread sleepForTimeInterval: 0.2];

@@ -16,17 +16,19 @@ static NSInputStream *defaultInput = nil;
 
 @implementation Listener1
 
-- (void)stream: (NSStream *)theStream handleEvent: (NSStreamEvent)streamEvent
+- (void) stream: (NSStream *)theStream handleEvent: (NSStreamEvent)streamEvent
 {
-  static uint8_t buffer[4096];
+  static uint8_t	buffer[4096];
+
   switch (streamEvent) 
     {
     case NSStreamEventHasBytesAvailable: 
       {
-        int len = [(NSInputStream*)theStream read: buffer maxLength: 4096];
+        int	len;
         uint8_t *p = buffer;
         
-        if (len==0)
+        len = [(NSInputStream*)theStream read: buffer maxLength: 4096];
+        if (len == 0)
           {
             [theStream close];
 	    [theStream removeFromRunLoop: [NSRunLoop currentRunLoop]
@@ -34,7 +36,7 @@ static NSInputStream *defaultInput = nil;
           }
         else 
           {
-            while(len>0)
+            while (len > 0)
               {
                 int written = [defaultOutput write: p maxLength: len];
                 p = p + written;
@@ -63,22 +65,22 @@ static NSInputStream *defaultInput = nil;
 
 @implementation Listener2
 
-- (void)stream: (NSStream *)theStream handleEvent: (NSStreamEvent)streamEvent
+- (void) stream: (NSStream *)theStream handleEvent: (NSStreamEvent)streamEvent
 {
-  static uint8_t *p;
-  static uint8_t buffer[4096];
-  static int len = 0;
+  static uint8_t	*p;
+  static uint8_t	buffer[4096];
+  static int		len = 0;
 
   switch (streamEvent) 
     {
     case NSStreamEventHasSpaceAvailable: 
       {
-        if (len==0)
+        if (len == 0)
           {
             len = [defaultInput read: buffer maxLength: 4096];
             p = buffer;
           }
-        if (len==0)
+        if (len == 0)
           {
 	    [theStream close];
 	    [theStream removeFromRunLoop: [NSRunLoop currentRunLoop]
@@ -86,7 +88,9 @@ static NSInputStream *defaultInput = nil;
           }
         else 
           {
-            int written = [(NSOutputStream*)theStream write: p maxLength: len];
+            int	written;
+
+            written = [(NSOutputStream*)theStream write: p maxLength: len];
             p = p + written;
             len = len - written;
           }
@@ -112,17 +116,17 @@ static NSInputStream *defaultInput = nil;
 
 int main()
 {
-  NSAutoreleasePool   *arp = [NSAutoreleasePool new];
+  ENTER_POOL
   NSRunLoop     *rl = [NSRunLoop currentRunLoop];
   NSData        *answer = nil;
   NSDate        *end;
 
   // first test, file to memory copy
-  NSString *path = @"memandfile.m";
-  NSData *goldData = [NSData dataWithContentsOfFile: path];
+  NSString	*path = @"memandfile.m";
+  NSData	*goldData = [NSData dataWithContentsOfFile: path];
   NSInputStream *input = [NSInputStream inputStreamWithFileAtPath: path];
   NSOutputStream *output = [NSOutputStream outputStreamToMemory];
-  Listener1 *l1 = [[Listener1 new] autorelease];
+  Listener1	*l1 = [[Listener1 new] autorelease];
 
   [input setDelegate: l1];
   [input scheduleInRunLoop: rl forMode: NSDefaultRunLoopMode];
@@ -138,12 +142,13 @@ int main()
     }
 
   answer = [output propertyForKey: NSStreamDataWrittenToMemoryStreamKey];
-  PASS([goldData isEqualToData: answer], "file to memory copy ok");
+  PASS([goldData isEqualToData: answer], "file to memory copy ok")
 
   // second test, memory to file copy
   NSString *pathO = @"temp";
   NSInputStream *input2 = [NSInputStream inputStreamWithData: goldData];
-  NSOutputStream *output2 = [NSOutputStream outputStreamToFileAtPath: pathO append: NO];
+  NSOutputStream *output2 = [NSOutputStream outputStreamToFileAtPath: pathO
+							      append: NO];
   Listener1 *l2 = (Listener1*)[[Listener2 new] autorelease];
 
   [output2 setDelegate: l2];
@@ -162,11 +167,11 @@ int main()
     }
 
   answer2 = [NSData dataWithContentsOfFile: pathO];
-  PASS([goldData isEqualToData: answer2], "memory to file copy ok");
+  PASS([goldData isEqualToData: answer2], "memory to file copy ok")
 
   [[NSFileManager defaultManager] removeFileAtPath: pathO handler: nil];
     
-  [arp release];
+  LEAVE_POOL
   return 0;
 }
 
