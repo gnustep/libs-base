@@ -227,12 +227,18 @@ static SEL	objSel;
 
       [aCoder decodeValueOfObjCType: @encode(unsigned)
 	                         at: &count];
+      [aCoder _checkItemCount: count];
 
       GSIMapInitWithZoneAndCapacity(&map, [self zone], count);
       while (count-- > 0)
         {
 	  (*imp)(aCoder, sel, type, &key);
 	  (*imp)(aCoder, sel, type, &value);
+	  if (key == nil || value == nil)
+	    {
+	      [NSException raise: NSInternalInconsistencyException
+			  format: @"nil key or value in archived dictionary"];
+	    }
 	  GSIMapAddPairNoRetain(&map, (GSIMapKey)key, (GSIMapVal)value);
 	}
     }

@@ -242,6 +242,12 @@ static unsigned	systemVersion = MAX_SUPPORTED_SYSTEM_VERSION;
   return array;
 }
 
+/* Only a coder which holds all of its data can tell that a count is too big.
+ */
+- (void) _checkItemCount: (NSUInteger)count
+{
+}
+
 - (id) decodeObject
 {
   id	o = nil;

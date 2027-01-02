@@ -405,6 +405,7 @@ static SEL	setSel;
       unsigned	count;
 
       [aCoder decodeValueOfObjCType: @encode(unsigned) at: &count];
+      [aCoder _checkItemCount: count];
       if (count > 0)
         {
 	  id	*keys = NSZoneMalloc(NSDefaultMallocZone(), sizeof(id)*count);

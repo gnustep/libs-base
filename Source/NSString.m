@@ -6965,13 +6965,16 @@ static NSFileManager *fm = nil;
       unsigned	count;
 	
       [aCoder decodeValueOfObjCType: @encode(unsigned) at: &count];
+      [aCoder _checkItemCount: count];
 
       if (count > 0)
         {
 	  NSStringEncoding	enc;
+	  int			archived;
 	  NSZone		*zone;
 	
-	  [aCoder decodeValueOfObjCType: @encode(int) at: &enc];
+	  [aCoder decodeValueOfObjCType: @encode(int) at: &archived];
+	  enc = (NSStringEncoding)archived;
 	  zone = [self zone];
 	
 	  if (enc == NSUnicodeStringEncoding)

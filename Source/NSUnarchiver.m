@@ -52,6 +52,7 @@
 #import "Foundation/NSCoder.h"
 #import "Foundation/NSData.h"
 #import "Foundation/NSArray.h"
+#import "GSPrivate.h"
 
 @class NSDataMalloc;
 @interface NSDataMalloc : NSObject	// Help the compiler
@@ -550,6 +551,25 @@ static unsigned	encodingVersion;
   return self;
 }
 
+- (void) _checkItemCount: (NSUInteger)count
+{
+  NSUInteger	length;
+
+  /* A subclass with its own format may not take a byte for each item.
+   */
+  if (NO == [self directDataAccess])
+    {
+      return;
+    }
+  length = [data length];
+  if (cursor > length || count > length - cursor)
+    {
+      [NSException raise: NSInternalInconsistencyException
+		  format: @"count %"PRIuPTR" exceeds the data in the archive",
+	count];
+    }
+}
+
 - (void) decodeArrayOfObjCType: (const char*)type
 			 count: (NSUInteger)expected
 			    at: (void*)buf
@@ -560,9 +580,13 @@ static unsigned	encodingVersion;
   unsigned char	info;
   unsigned char	ainfo;
   unsigned char	amask;
+  unsigned int	xref;
   NSUInteger	count;
 
-  (*tagImp)(src, tagSel, &info, 0, &cursor);
+  /* The tag of damaged data may have a crossreference, which needs
+   * somewhere to go.
+   */
+  (*tagImp)(src, tagSel, &info, &xref, &cursor);
   if ([self systemVersion] == 12402)
     {
       uint8_t	c;
@@ -644,7 +668,7 @@ static unsigned	encodingVersion;
       return;
     }
 
-  (*tagImp)(src, tagSel, &ainfo, 0, &cursor);
+  (*tagImp)(src, tagSel, &ainfo, &xref, &cursor);
   amask = (ainfo & _GSC_MASK);
 
   /* If we have a perfect type match or we are coding a class as an ID,
@@ -904,7 +928,7 @@ scalarSize(char type)
 	    {
 	      if (info & _GSC_XREF)
 		{
-		  if (xref >= GSIArrayCount(objMap))
+		  if (xref == 0 || xref >= GSIArrayCount(objMap))
 		    {
 		      [NSException raise: NSInternalInconsistencyException
 				  format: @"object crossref missing - %d",
@@ -989,7 +1013,7 @@ scalarSize(char type)
 	    }
 	  if (info & _GSC_XREF)
 	    {
-	      if (xref >= GSIArrayCount(clsMap))
+	      if (xref == 0 || xref >= GSIArrayCount(clsMap))
 		{
 		  [NSException raise: NSInternalInconsistencyException
 			      format: @"class crossref missing - %d", xref];
@@ -1090,7 +1114,7 @@ scalarSize(char type)
 	    }
 	  if (info & _GSC_XREF)
 	    {
-	      if (xref >= GSIArrayCount(ptrMap))
+	      if (xref == 0 || xref >= GSIArrayCount(ptrMap))
 		{
 		  [NSException raise: NSInternalInconsistencyException
 			      format: @"sel crossref missing - %d", xref];
@@ -1157,7 +1181,7 @@ scalarSize(char type)
 	    }
 	  if (info & _GSC_XREF)
 	    {
-	      if (xref >= GSIArrayCount(ptrMap))
+	      if (xref == 0 || xref >= GSIArrayCount(ptrMap))
 		{
 		  [NSException raise: NSInternalInconsistencyException
 			      format: @"ptr crossref missing - %d", xref];
@@ -1203,7 +1227,7 @@ scalarSize(char type)
 	    }
 	  if (info & _GSC_XREF)
 	    {
-	      if (xref >= GSIArrayCount(ptrMap))
+	      if (xref == 0 || xref >= GSIArrayCount(ptrMap))
 		{
 		  [NSException raise: NSInternalInconsistencyException
 			      format: @"string crossref missing - %d", xref];
@@ -1549,6 +1573,7 @@ scalarSize(char type)
 	  void		*b;
 	  NSData	*d;
 
+	  [self _checkItemCount: l];
 	  b = NSZoneMalloc(zone, l);
 	  [self decodeArrayOfObjCType: @encode(unsigned char)
 				count: l
@@ -1812,6 +1837,22 @@ scalarSize(char type)
 
   if (clsMap == 0)
     {
+      /* The sizes are only hints for the initial capacity of the maps, and
+       * each entry takes at least a byte of the archive.
+       */
+      if (sizeC > [data length])
+	{
+	  sizeC = [data length];
+	}
+      if (sizeO > [data length])
+	{
+	  sizeO = [data length];
+	}
+      if (sizeP > [data length])
+	{
+	  sizeP = [data length];
+	}
+
       /*
        *	Allocate and initialise arrays to build crossref maps in.
        */

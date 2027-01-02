@@ -260,6 +260,7 @@ static Class NSMutableSet_concrete_class;
       unsigned	count;
 
       [aCoder decodeValueOfObjCType: @encode(unsigned) at: &count];
+      [aCoder _checkItemCount: count];
       if (count > 0)
         {
 	  unsigned	i;

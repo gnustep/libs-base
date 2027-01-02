@@ -26,6 +26,7 @@
 #include <errno.h>
 
 #import "Foundation/NSBundle.h"
+#import "Foundation/NSCoder.h"
 #import "Foundation/NSError.h"
 #import "Foundation/NSRunLoop.h"
 
@@ -728,6 +729,14 @@ BOOL objc_delete_weak_refs(id obj);
 /* Returns YES if the host string of a URL is an IP address, not a name.
  */
 BOOL GSPrivateIsAddress(NSString *host) GS_ATTRIB_PRIVATE;
+
+/* A count read from an archive may be damaged: this raises an exception if
+ * what is left of the data can't hold that many items, and so must be sent
+ * before memory is allocated for them.
+ */
+@interface	NSCoder (GSPrivate)
+- (void) _checkItemCount: (NSUInteger)count;
+@end
 
 #endif /* _GSPrivate_h_ */
 
